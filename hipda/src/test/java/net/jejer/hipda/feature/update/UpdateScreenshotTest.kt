@@ -110,7 +110,7 @@ class UpdateScreenshotTest {
         name = "update_dialog_available_w340_30sp_scale130_light",
         state = UpdateState.Available(sampleManifest),
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         expectedFontScale = 1.3f,
         assertButtons = listOf("忽略此版本", "稍后", "更新"),
     )
@@ -141,7 +141,7 @@ class UpdateScreenshotTest {
         name = "update_dialog_downloading_w340_30sp_scale130_light",
         state = UpdateState.Downloading(sampleManifest, downloadedBytes = 1_945_600L, totalBytes = 4_864_000L),
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         expectedFontScale = 1.3f,
         assertButtons = listOf("取消"),
     )
@@ -172,7 +172,7 @@ class UpdateScreenshotTest {
         name = "update_dialog_permission_w340_30sp_scale130_light",
         state = UpdateState.NeedsInstallPermission(sampleManifest),
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         expectedFontScale = 1.3f,
         assertButtons = listOf("取消", "打开系统设置"),
     )
@@ -203,7 +203,7 @@ class UpdateScreenshotTest {
         name = "update_dialog_failed_verification_w340_30sp_scale130_light",
         state = UpdateState.Failed(sampleManifest, UpdateFailure.Verification),
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         expectedFontScale = 1.3f,
         assertButtons = listOf("关闭", "前往 GitHub 下载", "重试"),
     )
@@ -234,7 +234,7 @@ class UpdateScreenshotTest {
         name = "settings_about_update_checking_w340_30sp_scale130_light",
         updateState = UpdateState.Checking,
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         expectedFontScale = 1.3f,
         assertFullTexts = listOf("检查更新", "正在检查…"),
     )
@@ -261,7 +261,7 @@ class UpdateScreenshotTest {
         name = "settings_about_update_available_w340_30sp_scale130_light",
         updateState = UpdateState.Available(sampleManifest),
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         expectedFontScale = 1.3f,
         assertFullTexts = listOf("检查更新", "发现新版本 0.6.0"),
     )

@@ -1,6 +1,7 @@
 package net.jejer.hipda.feature.app
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -74,7 +75,7 @@ internal class PaneDividerController(
 ) {
     private val anim = Animatable(initialPx)
     private var preDragPx = initialPx
-    private var activeAnimJob: Job? = null
+    private var activeAnimJob by mutableStateOf<Job?>(null)
 
     var widthPx by mutableFloatStateOf(initialPx)
         private set
@@ -111,19 +112,26 @@ internal class PaneDividerController(
         snapTo(preDragPx.coerceIn(minPx, maxPx))
     }
 
-    fun animateTo(targetPx: Float, reducedMotion: Boolean, velocity: Float = 0f, onComplete: () -> Unit) {
+    /** 返回本次动画 Job 供调用方按需等待阶段完成；已同步落位时返回 null。 */
+    fun animateTo(
+        targetPx: Float,
+        reducedMotion: Boolean,
+        velocity: Float = 0f,
+        animationSpec: AnimationSpec<Float> = HiMotion.spatialSnap(),
+        onComplete: () -> Unit,
+    ): Job? {
         val startPx = widthPx
         stopAnimation()
         if (reducedMotion || abs(startPx - targetPx) < 0.5f) {
             widthPx = targetPx
             onComplete()
-            return
+            return null
         }
         val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val self = coroutineContext[Job]
             try {
                 anim.snapTo(startPx)
-                anim.animateTo(targetPx, HiMotion.spatialSnap(), initialVelocity = velocity) {
+                anim.animateTo(targetPx, animationSpec, initialVelocity = velocity) {
                     widthPx = value
                 }
                 widthPx = targetPx
@@ -132,7 +140,11 @@ internal class PaneDividerController(
                 if (activeAnimJob === self) activeAnimJob = null
             }
         }
-        if (job.isActive) activeAnimJob = job
+        if (job.isActive) {
+            activeAnimJob = job
+            return job
+        }
+        return null
     }
 
     fun endDrag(
@@ -169,6 +181,7 @@ internal fun Modifier.paneDividerDrag(
     getContentWidthPx: () -> Float,
     getOnPersistSplit: () -> (PaneSplit) -> Unit,
     getOnPersistWidth: () -> (Int) -> Unit,
+    onManualAdjust: () -> Unit = {},
 ): Modifier = if (!enabled) this else pointerInput(controller) {
     val touchSlop = viewConfiguration.touchSlop
     val hitW = PANE_DIVIDER_HIT_WIDTH.toPx()
@@ -195,6 +208,7 @@ internal fun Modifier.paneDividerDrag(
                     if (abs(dy) > touchSlop && abs(dy) > abs(dx)) break
                     if (abs(dx) <= touchSlop || abs(dx) < abs(dy)) continue
                     dragging = true
+                    onManualAdjust()
                     persistSplit = getOnPersistSplit()
                     persistWidth = getOnPersistWidth()
                     controller.beginDrag()

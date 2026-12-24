@@ -107,7 +107,7 @@ class ForumTopBarNarrowTest {
             ForumListSource.Forum(2) to "Discovery",
             ForumListSource.Forum(BUY_AND_SELL_FID) to "Buy & Sell",
         )
-        val fontSteps = listOf(HiFontSizeStep.STEP_3, HiFontSizeStep.STEP_10)
+        val fontSteps = listOf(HiFontSizeStep.STEP_3, HiFontSizeStep.STEP_12)
         val sidebarOptions = listOf(false, true)
 
         for (w in widths) {

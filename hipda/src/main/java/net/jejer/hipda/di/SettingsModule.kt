@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import net.jejer.hipda.data.settings.DataStoreSettingsRepository
+import net.jejer.hipda.data.settings.FontStepSchemaMigration
 import net.jejer.hipda.data.settings.SettingsRepository
 
 @Qualifier
@@ -43,6 +44,7 @@ object SettingsModule {
         corruptionHandler = ReplaceFileCorruptionHandler(
             produceNewData = { emptyPreferences() },
         ),
+        migrations = listOf(FontStepSchemaMigration()),
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
         produceFile = { settingsDataStoreFile(context) },
     )

@@ -15,6 +15,7 @@ import net.jejer.hipda.data.settings.LightBackground
 import net.jejer.hipda.data.settings.LineSpacing
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
+import net.jejer.hipda.data.settings.TranslationService
 import net.jejer.hipda.data.settings.ThreadListLayout
 import net.jejer.hipda.service.NotificationScheduler
 
@@ -86,6 +87,11 @@ class SettingsViewModel(
     fun setSilentModeEnabled(enabled: Boolean) = persist { settingsRepository.setSilentModeEnabled(enabled) }
     fun setSilentBeginMinutes(minutes: Int) = persist { settingsRepository.setSilentBeginMinutes(minutes) }
     fun setSilentEndMinutes(minutes: Int) = persist { settingsRepository.setSilentEndMinutes(minutes) }
+    fun setUpdateCheckEnabled(enabled: Boolean) = persist { settingsRepository.setUpdateCheckEnabled(enabled) }
+    fun setImageOcrEnabled(enabled: Boolean) = persist { settingsRepository.setImageOcrEnabled(enabled) }
+    fun setTranslationService(service: TranslationService) = persist { settingsRepository.setTranslationService(service) }
+    fun setThreePaneSidebarHidden(hidden: Boolean) = persist { settingsRepository.setThreePaneSidebarHidden(hidden) }
+    fun setPaneAutoResizeAnimation(enabled: Boolean) = persist { settingsRepository.setPaneAutoResizeAnimation(enabled) }
     fun setForumServer(rawServer: String): Boolean = SettingsUrlValidator.validateForumServer(rawServer)?.let { valid ->
         persist { settingsRepository.setForumServer(valid) }; true
     } ?: false

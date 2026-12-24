@@ -1,6 +1,9 @@
 package net.jejer.hipda.data.network.access
 
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import javax.inject.Inject
@@ -111,7 +114,7 @@ class SiteAccessGateway internal constructor(
         if (pendingSolve != null) epochAtSend = awaitOutcome(pendingSolve)
 
         while (true) {
-            val response = executeCall(request, timeout)
+            val response = executeCallWithRetry(request, timeout)
             val signal = try {
                 detector.inspect(response)
             } catch (t: Throwable) {
@@ -307,6 +310,22 @@ class SiteAccessGateway internal constructor(
         }
     }
 
+    private suspend fun executeCallWithRetry(request: Request, timeout: Duration): Response {
+        val canRetry = request.method.equals("GET", ignoreCase = true) && request.body == null
+        val attempts = if (canRetry) 2 else 1
+        var lastError: IOException? = null
+        for (attempt in 0 until attempts) {
+            try {
+                return executeCall(request, timeout)
+            } catch (e: IOException) {
+                if (e !is SocketTimeoutException && e !is ConnectException && e !is InterruptedIOException) throw e
+                lastError = e
+                if (attempt + 1 < attempts) delay(GET_RETRY_BACKOFF_MS)
+            }
+        }
+        throw lastError ?: IOException("Request failed")
+    }
+
     private suspend fun executeCall(request: Request, timeout: Duration): Response {
         val call = client.newCall(request)
         if (timeout.isFinite()) {
@@ -343,8 +362,9 @@ class SiteAccessGateway internal constructor(
         }
 
     companion object {
-        val DEFAULT_TIMEOUT: Duration = 30.seconds
-        val DEFAULT_SOLVE_TIMEOUT: Duration = 120.seconds
+        val DEFAULT_TIMEOUT: Duration = 18.seconds
+        val DEFAULT_SOLVE_TIMEOUT: Duration = 60.seconds
+        const val GET_RETRY_BACKOFF_MS: Long = 350L
         const val REJECTED_COOLDOWN_MS: Long = 60_000L
         const val FAILURE_COOLDOWN_MS: Long = 30_000L
         const val MAX_CONSECUTIVE_FAILURES: Int = 3

@@ -91,6 +91,9 @@ object HiMotion {
     internal val effectsSlowCache = SpringTokenCache(dampingRatio = 1.0f, stiffness = 800f)
 
     @PublishedApi
+    internal val autoFocusPaneCache = SpringTokenCache(dampingRatio = 1.0f, stiffness = 1200f)
+
+    @PublishedApi
     internal val liquidLensPositionCache = SpringTokenCache(dampingRatio = 1.0f, stiffness = 1000f)
 
     @PublishedApi
@@ -117,6 +120,19 @@ object HiMotion {
     /** 松手后的吸附与弹回：分隔线吸附、看图下拉与面板未达阈值弹回（阻尼比 0.85，刚度 1400）；常用几何类型自动填充默认 `VisibilityThreshold`。 */
     inline fun <reified T> spatialSnap(visibilityThreshold: T? = null): SpringSpec<T> =
         spatialSnapCache.specFor(T::class, visibilityThreshold)
+
+    /** 三栏第二栏自适应聚焦的阶段一（仅区域宽度，定长无拖尾，先于字号刷新完成）。 */
+    const val autoFocusPaneResizeMillis: Int = 200
+
+    /** 三栏第二栏自适应聚焦：无过冲、快速稳定（阻尼比 1.0，刚度 1200）。 */
+    inline fun <reified T> autoFocusPane(visibilityThreshold: T? = null): SpringSpec<T> =
+        autoFocusPaneCache.specFor(T::class, visibilityThreshold)
+
+    /** 三栏第二栏自适应聚焦的宽度过渡：定长曲线，确保宽度先稳定，再做第二栏字号与第三栏布局刷新。 */
+    fun <T> autoFocusPaneResize(): FiniteAnimationSpec<T> = tween(
+        durationMillis = autoFocusPaneResizeMillis,
+        easing = FastOutSlowInEasing,
+    )
 
     /** 快速非位移变化：颜色/透明度小变化、按压状态层、工具栏显隐（阻尼比 1.0，刚度 3800）。 */
     inline fun <reified T> effectsFast(visibilityThreshold: T? = null): SpringSpec<T> =

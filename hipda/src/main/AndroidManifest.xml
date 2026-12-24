@@ -60,6 +60,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Muse 分享回传：接收带隐藏标记的拟回复文本，打开原帖并预填快速回复草稿（不自动发送）。
+                 兼容 ACTION_SEND / ACTION_SEND_MULTIPLE 与所有 text/* 子类型（部分应用以 text/markdown 分享）。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />

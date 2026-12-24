@@ -58,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -68,6 +69,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import dagger.hilt.internal.GeneratedComponentManagerHolder
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import net.jejer.hipda.R
 import net.jejer.hipda.data.settings.ForumSwitchStyle
@@ -167,6 +169,9 @@ private fun SinglePanePredictiveBackController.interruptibleBackProgressMatching
 }
 
 internal const val MAX_SAVED_DETAIL_STATES: Int = 20
+
+/** 第二栏自适应收起时列表字号减小量（sp）；展开时还原。 */
+internal const val AUTO_FOCUS_FONT_DELTA_SP: Float = 3f
 
 /**
  * 提升到 `HiAdaptiveShell` `AnimatedContent` 之外的槽位与可保存状态宿主（R-E3 B2）：
@@ -284,6 +289,8 @@ fun MultiPaneReadingContainer(
     shellGlassState: HiGlassState? = null,
     onMiddlePaneWidthChanged: (Dp) -> Unit = {},
     suppressDetailBottomGlass: Boolean = false,
+    autoFocusMiddlePane: Boolean = false,
+    middlePaneAnimationEnabled: Boolean = true,
     swipeBackEnabled: Boolean = true,
     hasSwipeBackOverlay: Boolean = false,
     rightPaneOverlay: (@Composable () -> Unit)? = null,
@@ -431,15 +438,18 @@ fun MultiPaneReadingContainer(
         if (paneLayout.layoutMode == ShellPaneLayoutMode.HingeTwoPane) PaddingValues(bottom = navBarsBottom) else contentPadding
     }
     val showForumTabs = !paneLayout.isSidebar && forumSwitchStyle == ForumSwitchStyle.TABS
-    val openSidebar = if (isActiveDestination && !paneLayout.isSidebar && forumSwitchStyle == ForumSwitchStyle.SIDEBAR) onOpenSidebarDrawer else null
+    val openSidebar = if (isActiveDestination && (
+            paneLayout.isSidebarHidden ||
+                (!paneLayout.isSidebar && forumSwitchStyle == ForumSwitchStyle.SIDEBAR)
+            )) onOpenSidebarDrawer else null
     val rootSidebarMenu = remember(openSidebar, sidebarUnreadCount, paneLayout.hasDetailPane) {
         if (openSidebar != null && !paneLayout.hasDetailPane) RootSidebarMenuSpec(openSidebar, sidebarUnreadCount) else null
     }
-    val forumChromeSpec = remember(isActiveDestination, paneLayout.isSidebar, paneLayout.layoutMode, shellGlassState, middleGlassState, showForumTabs, openSidebar, rootSidebarMenu) {
+    val forumChromeSpec = remember(isActiveDestination, paneLayout.isSidebar, paneLayout.isSidebarHidden, paneLayout.layoutMode, shellGlassState, middleGlassState, showForumTabs, openSidebar, rootSidebarMenu) {
         when {
             !isActiveDestination -> ForumChromeSpec(showForumTabs, useGlassTopBar = false, externalGlassState = null, onOpenSidebar = null)
             paneLayout.layoutMode == ShellPaneLayoutMode.HingeTwoPane -> ForumChromeSpec(showForumTabs, useGlassTopBar = false, externalGlassState = shellGlassState, onOpenSidebar = openSidebar)
-            paneLayout.isSidebar -> ForumChromeSpec(false, useGlassTopBar = true, externalGlassState = middleGlassState, onOpenSidebar = null)
+            paneLayout.isSidebar -> ForumChromeSpec(false, useGlassTopBar = true, externalGlassState = middleGlassState, onOpenSidebar = if (paneLayout.isSidebarHidden) openSidebar else null, sidebarUnreadCount = if (paneLayout.isSidebarHidden) rootSidebarMenu?.unreadCount ?: 0 else 0)
             else -> ForumChromeSpec(showForumTabs, useGlassTopBar = true, externalGlassState = shellGlassState, onOpenSidebar = openSidebar, sidebarUnreadCount = rootSidebarMenu?.unreadCount ?: 0)
         }
     }
@@ -526,8 +536,42 @@ fun MultiPaneReadingContainer(
         val anchorsDp = remember(paneLayout, branchAppState.hasDetailContent) { resolvePaneSplitAnchors(paneLayout, branchAppState.hasDetailContent) }
         val dragRangeDp = remember(paneLayout) { resolveMiddlePaneDragRangeDp(paneLayout) }
         val effectiveSplit = remember(persistedPaneSplit, anchorsDp) { resolveEffectivePaneSplit(persistedPaneSplit, anchorsDp) }
-        val targetMiddleDp = remember(paneLayout, branchAppState.hasDetailContent, persistedPaneSplit, persistedMiddleWidthDp) {
-            resolveEffectiveMiddlePaneWidthDp(paneLayout, branchAppState.hasDetailContent, persistedPaneSplit, persistedMiddleWidthDp)
+
+        // 第二栏自动聚焦：启动时取最大宽（内容区宽 - 360dp），点击帖子标题收起到 160dp；
+        // 仅第二栏纵向滑动或再次点击标题恢复/重新进入自动模式，手动拖动分隔线则退出自动模式。
+        val autoFocusEnabledHere = autoFocusMiddlePane
+        var autoFocusActive by remember(paneLayout.isThreePane) { mutableStateOf(autoFocusEnabledHere) }
+        var autoFocusCollapsed by remember(paneLayout.isThreePane) { mutableStateOf(false) }
+        val currentThreadKey = appState.selectedThread?.let { "${it.tid}:${it.navSeq}" }
+        var lastHandledThreadKey by remember(paneLayout.isThreePane) { mutableStateOf(currentThreadKey) }
+        LaunchedEffect(currentThreadKey, autoFocusEnabledHere) {
+            if (!autoFocusEnabledHere || currentThreadKey == null) return@LaunchedEffect
+            if (lastHandledThreadKey == currentThreadKey) return@LaunchedEffect
+            lastHandledThreadKey = currentThreadKey
+            autoFocusActive = true
+            autoFocusCollapsed = true
+        }
+        LaunchedEffect(branchAppState.hasDetailContent) {
+            if (!branchAppState.hasDetailContent) autoFocusCollapsed = false
+        }
+        val autoFocusTargetDp = if (autoFocusCollapsed) dragRangeDp.first else dragRangeDp.last
+        val autoFocusTargetPx = with(density) { autoFocusTargetDp.dp.toPx() }
+        val autoFocusDriving = autoFocusEnabledHere && autoFocusActive
+        // 分阶段串行：宽度先到位，再一次性切换第二栏字号，避免字号与宽度逐帧互相触发重排。
+        var textCollapseProgress by remember(paneLayout.isThreePane) {
+            mutableFloatStateOf(if (autoFocusCollapsed) 1f else 0f)
+        }
+        val latestTextCollapsed by rememberUpdatedState(autoFocusEnabledHere && autoFocusActive && autoFocusCollapsed)
+
+        val targetMiddleDp = remember(
+            paneLayout, branchAppState.hasDetailContent, persistedPaneSplit, persistedMiddleWidthDp,
+            autoFocusDriving, autoFocusTargetDp,
+        ) {
+            if (autoFocusDriving) {
+                autoFocusTargetDp
+            } else {
+                resolveEffectiveMiddlePaneWidthDp(paneLayout, branchAppState.hasDetailContent, persistedPaneSplit, persistedMiddleWidthDp)
+            }
         }
         val targetMiddlePx = with(density) { targetMiddleDp.dp.toPx() }
         val minExpandedPx = with(density) { dragRangeDp.first.dp.toPx() }
@@ -561,6 +605,27 @@ fun MultiPaneReadingContainer(
                 controller.snapTo(targetMiddlePx)
             }
         }
+        // 阶段一：定长推进区域宽度，期间不切字号、不上报外壳；
+        // 阶段二：宽度落位后一次性切换第二栏字号（-3sp / 还原），只重排一次列表；
+        // 阶段三：动画结束后上报最终宽度，外壳与第三栏做最终布局刷新。
+        LaunchedEffect(
+            autoFocusDriving, autoFocusActive, autoFocusTargetPx, controller.isGestureDragging,
+            density.density, middlePaneAnimationEnabled, reducedMotion,
+        ) {
+            if (controller.isGestureDragging) return@LaunchedEffect
+            if (autoFocusDriving && abs(controller.widthPx - autoFocusTargetPx) > 0.5f) {
+                if (middlePaneAnimationEnabled && !reducedMotion) {
+                    controller.animateTo(
+                        targetPx = autoFocusTargetPx,
+                        reducedMotion = false,
+                        animationSpec = HiMotion.autoFocusPaneResize<Float>(),
+                    ) {}?.join()
+                } else {
+                    controller.snapTo(autoFocusTargetPx)
+                }
+            }
+            textCollapseProgress = if (latestTextCollapsed) 1f else 0f
+        }
         // R-E3 S2：空右栏回退 DEFAULT 后若打开帖子，将持久化档位对齐至当前可见 DEFAULT，防止后续旋转意外收起列表
         LaunchedEffect(isActiveDestination, branchAppState.hasDetailContent) {
             val enteredDetail = !hadDetailContent && branchAppState.hasDetailContent
@@ -573,7 +638,27 @@ fun MultiPaneReadingContainer(
         val rawMiddlePx = if (shouldSnap) targetMiddlePx else controller.widthPx
         val currentMiddlePx = if (branchAppState.isFullScreenReading) 0f else rawMiddlePx.coerceIn(dragMinPx, maxExpandedPx)
         val currentMiddleDp = with(density) { currentMiddlePx.toDp() }
-        if (isActiveDestination) SideEffect { onMiddlePaneWidthChanged(currentMiddleDp) }
+        // 阶段三：自动聚焦宽度动画/拖拽期间冻结上报，避免每 8dp 触发 NextAppRoot 整树重组与第三栏重复刷新；
+        // 宽度稳定后一次性把最终宽度同步给外壳。
+        var lastReportedMiddleDp by remember(paneLayout.isThreePane) { mutableStateOf(currentMiddleDp) }
+        val reportedMiddleDp = if (autoFocusEnabledHere && (controller.isAnimating || controller.isGestureDragging)) {
+            lastReportedMiddleDp
+        } else {
+            currentMiddleDp
+        }
+        if (isActiveDestination) SideEffect {
+            lastReportedMiddleDp = reportedMiddleDp
+            onMiddlePaneWidthChanged(reportedMiddleDp)
+        }
+
+        // 第二栏字号仅在宽度落位后切换：收起时精确 -3sp，展开时还原，不与宽度逐帧联动。
+        val baseFontSp = HiTheme.typography.fontSizeStep.baseSp
+        val listFontScale = ((baseFontSp - AUTO_FOCUS_FONT_DELTA_SP * textCollapseProgress).coerceAtLeast(10f)) / baseFontSp
+        val listDensity = if (autoFocusEnabledHere && abs(listFontScale - 1f) > 0.001f) {
+            Density(density = density.density, fontScale = density.fontScale * listFontScale)
+        } else {
+            density
+        }
 
         val rightSlot: RightPaneSlot = when {
             branchAppState.detailDrilldownStack.isNotEmpty() -> RightPaneSlot.Drilldown(branchAppState.detailDrilldownStack.last(), branchAppState.detailDrilldownStack.size)
@@ -603,19 +688,47 @@ fun MultiPaneReadingContainer(
                     getContentWidthPx = { latestContentPx },
                     getOnPersistSplit = { val commit = latestOnSplitChange; { s -> localActivePreset = s; commit(s) } },
                     getOnPersistWidth = { val commit = latestOnMiddleWidthChange; { w -> localActivePreset = null; commit(w) } },
+                    onManualAdjust = { if (autoFocusEnabledHere) autoFocusActive = false },
                 ),
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 if (!branchAppState.isFullScreenReading && currentMiddlePx > 0.5f) {
-                    Box(Modifier.width(currentMiddleDp).fillMaxHeight().semantics { isTraversalGroup = true; paneTitle = listPaneTitle }) {
-                        if (destination == ShellDestination.Forum) {
-                            forumMovable(branchAppState.activeForumSource, forumChromeSpec, contentPadding)
+                    Box(
+                        Modifier.width(currentMiddleDp)
+                            .fillMaxHeight()
+                            .paneVerticalScrollObserver(
+                                enabled = autoFocusEnabledHere && !controller.isGestureDragging,
+                                onVerticalDrag = {
+                                    autoFocusActive = true
+                                    autoFocusCollapsed = false
+                                },
+                            )
+                            .semantics { isTraversalGroup = true; paneTitle = listPaneTitle },
+                    ) {
+                        val listMenu = if (paneLayout.isSidebarHidden && openSidebar != null) {
+                            RootSidebarMenuSpec(openSidebar, sidebarUnreadCount)
                         } else {
-                            secondaryMovableFor(branchSidebarEntry)(branchSidebarEntry, false, null, contentPadding)
+                            null
+                        }
+                        CompositionLocalProvider(LocalDensity provides listDensity, LocalRootSidebarMenuSpec provides listMenu) {
+                            if (destination == ShellDestination.Forum) {
+                                forumMovable(branchAppState.activeForumSource, forumChromeSpec, contentPadding)
+                            } else {
+                                secondaryMovableFor(branchSidebarEntry)(branchSidebarEntry, false, null, contentPadding)
+                            }
                         }
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight().semantics { isTraversalGroup = true; paneTitle = detailPaneTitle }) {
+                Box(
+                    Modifier.weight(1f)
+                        .fillMaxHeight()
+                        .paneTwoFingerSpread(
+                            enabled = isActiveDestination && branchAppState.hasDetailContent &&
+                                !branchAppState.isFullScreenReading && fullScreenToggle != null,
+                            onSpread = { fullScreenToggle?.onToggle?.invoke() },
+                        )
+                        .semantics { isTraversalGroup = true; paneTitle = detailPaneTitle },
+                ) {
                     if (isActiveDestination) {
                         CompositionLocalProvider(LocalHiGlassSuspended provides (LocalHiGlassSuspended.current || rightPaneOverlay != null)) {
                             RenderRightSlot(rightSlot, detailPanePadding)
@@ -640,6 +753,7 @@ fun MultiPaneReadingContainer(
                     visualLineOffsetPx = lineOffsetPx,
                     onFocusedChanged = { isDividerFocused = it },
                     onSelectSplit = { target ->
+                        if (autoFocusEnabledHere) autoFocusActive = false
                         val targetDp = anchorsDp[target] ?: return@PaneDividerHandle
                         val commit = latestOnSplitChange
                         controller.animateTo(with(density) { targetDp.dp.toPx() }, reducedMotion) {

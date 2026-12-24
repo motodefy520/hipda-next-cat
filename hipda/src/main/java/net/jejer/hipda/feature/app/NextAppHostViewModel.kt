@@ -39,6 +39,9 @@ import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
 import net.jejer.hipda.feature.routing.DeepLinkTarget
 import net.jejer.hipda.feature.routing.parseIncomingIntent
+import net.jejer.hipda.feature.threaddetail.muse.MuseDraftRequest
+import net.jejer.hipda.feature.threaddetail.muse.MuseSharePrompt
+import net.jejer.hipda.feature.threaddetail.muse.extractMuseFallbackDraft
 import net.jejer.hipda.service.NotificationScheduler
 import net.jejer.hipda.ui.shell.ShellDestination
 import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
@@ -53,6 +56,7 @@ const val FORUM_RESELECT_DOUBLE_TAP_WINDOW_MS: Long = 400L
 sealed interface DeepLinkFeedbackEvent {
     data class UnsupportedUrl(val url: String) : DeepLinkFeedbackEvent
     data object PostResolveFailed : DeepLinkFeedbackEvent
+    data object MuseShareUnrecognized : DeepLinkFeedbackEvent
 }
 
 /** 按 `tid` 隔离托管的 [ViewModelStoreOwner]，显式实现 [HasDefaultViewModelProviderFactory] 支持 `hiltViewModel()`。 */
@@ -127,6 +131,32 @@ class NextAppHostViewModel internal constructor(
 
     /** 待认领的搜索聚焦请求号，`0L` 表示没有待认领请求；旋转/返回/跨断点重挂都不会签发新请求。 */
     val pendingSearchFocusRequest: StateFlow<Long> = _pendingSearchFocusRequest.asStateFlow()
+
+    /** Muse 分享回传的草稿：打开原帖后由对应详情页一次性认领，绝不自动发送。 */
+    private var museDraftSeq = 0L
+    private val _pendingMuseDraft = MutableStateFlow<MuseDraftRequest?>(null)
+    val pendingMuseDraft: StateFlow<MuseDraftRequest?> = _pendingMuseDraft.asStateFlow()
+
+    fun consumeMuseDraft(seq: Long) {
+        _pendingMuseDraft.update { cur -> if (cur?.seq == seq) null else cur }
+    }
+
+    /** 分享内容里找不到帖子编号时的确认弹窗状态；非空时由根组件展示。 */
+    private var museSharePromptSeq = 0L
+    private val _museSharePrompt = MutableStateFlow<MuseSharePrompt?>(null)
+    val museSharePrompt: StateFlow<MuseSharePrompt?> = _museSharePrompt.asStateFlow()
+
+    /** 用户确认「回填到刚导出的帖子」：按降级草稿打开原帖并填入快速回复（不自动发送）。 */
+    fun confirmMuseShareFallback() {
+        val prompt = _museSharePrompt.getAndUpdate { null } ?: return
+        val tid = prompt.targetTid ?: return
+        val draft = prompt.draft?.takeIf { it.isNotBlank() } ?: return
+        applyDeepLink(DeepLinkTarget.MuseDraft(tid = tid, draft = draft, strictMarker = false))
+    }
+
+    fun dismissMuseSharePrompt() {
+        _museSharePrompt.update { null }
+    }
 
     private val _deepLinkFeedback = MutableSharedFlow<DeepLinkFeedbackEvent>(
         extraBufferCapacity = 8,
@@ -403,6 +433,25 @@ class NextAppHostViewModel internal constructor(
         commitThreadInDetail(args)
     }
 
+    /** 分享回传打开原帖前，先把外壳切回论坛目的地，避免停留在「我的/消息/设置」等页面时看不到帖子。 */
+    private fun ensureForumShellForThread() {
+        val cur = _state.value
+        if (cur.selectedDestination == ShellDestination.Forum &&
+            cur.selectedSidebarEntry.toShellDestination() == ShellDestination.Forum
+        ) return
+        hasMutatedState = true
+        val source = cur.activeForumSource
+        updateReleasingStaleThreads { s ->
+            s.copy(
+                selectedDestination = ShellDestination.Forum,
+                selectedSidebarEntry = source.toSidebarEntry(),
+                activeMineSubPage = null,
+                hingeShowingMineMenu = false,
+                isSettingsDetailOpen = false,
+            )
+        }
+    }
+
     private fun commitThread(args: ThreadNavArgs, inDetail: Boolean) {
         if (inDetail) commitThreadInDetail(args) else commitOpenThread(args)
     }
@@ -517,6 +566,27 @@ class NextAppHostViewModel internal constructor(
             is DeepLinkTarget.Forum -> {
                 selectForumSource(ForumListSource.Forum(target.fid))
                 clearDetailAndOverlay()
+            }
+            is DeepLinkTarget.MuseDraft -> {
+                _museSharePrompt.update { null }
+                _pendingMuseDraft.value = MuseDraftRequest(target.tid, target.draft, ++museDraftSeq, target.strictMarker)
+                ensureForumShellForThread()
+                applyThreadLinkTarget(DeepLinkTarget.Thread(target.tid), inDetail = false)
+            }
+            is DeepLinkTarget.MuseShareUnrecognized -> {
+                if (target.rawText.isBlank()) {
+                    _deepLinkFeedback.tryEmit(DeepLinkFeedbackEvent.MuseShareUnrecognized)
+                } else {
+                    val draft = runCatching { extractMuseFallbackDraft(target.rawText) }.getOrNull()
+                    val tid = target.lastExportTid?.takeIf { it.isNotEmpty() && it.all { ch -> ch in '0'..'9' } }
+                    _museSharePrompt.value = MuseSharePrompt(
+                        seq = ++museSharePromptSeq,
+                        rawText = target.rawText,
+                        draft = draft,
+                        targetTid = tid,
+                        targetTitle = target.lastExportTitle.trim(),
+                    )
+                }
             }
             is DeepLinkTarget.Thread,
             is DeepLinkTarget.ThreadLastPage,

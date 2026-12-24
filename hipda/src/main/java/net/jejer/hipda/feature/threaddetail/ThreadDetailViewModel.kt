@@ -8,6 +8,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -112,6 +113,7 @@ data class ThreadDetailUiState(
     val filter: ThreadDetailFilterUi = ThreadDetailFilterUi.All,
     val floors: List<ThreadDetailFloorItem> = emptyList(),
     val isLoading: Boolean = false,
+    val isSlowLoad: Boolean = false,
     val error: UiError? = null,
     val challengeFailure: ChallengeFailureKind? = null,
     val challengeState: ChallengeState = ChallengeState.Idle,
@@ -162,6 +164,7 @@ private data class DetailMetaState(
     val filter: ThreadDetailFilterUi = ThreadDetailFilterUi.All,
     val rawFloors: List<PostFloor> = emptyList(),
     val isLoading: Boolean = false,
+    val isSlowLoad: Boolean = false,
     val isPrepending: Boolean = false,
     val isAppending: Boolean = false,
     val isAuthRequired: Boolean = false,
@@ -240,6 +243,7 @@ class ThreadDetailViewModel(
     private var boundNavSeq: Long = 0L
     private var bindJob: Job? = null
     private var loadJob: Job? = null
+    private var slowLoadJob: Job? = null
     private var prependJob: Job? = null
     private var appendJob: Job? = null
     private var pollJob: Job? = null
@@ -279,7 +283,8 @@ class ThreadDetailViewModel(
         ThreadDetailUiState(
             tid = m.tid, title = m.title, threadAuthorId = m.threadAuthorId, threadAuthorName = m.threadAuthorName,
             page = m.page, lastPage = m.lastPage, filter = m.filter, floors = floors,
-            isLoading = m.isLoading, error = m.error, challengeFailure = m.challengeFailure, challengeState = challenge,
+            isLoading = m.isLoading, isSlowLoad = m.isSlowLoad, error = m.error,
+            challengeFailure = m.challengeFailure, challengeState = challenge,
             pendingScroll = m.pendingScroll, firstLoadedPage = m.firstLoadedPage, lastLoadedPage = m.lastLoadedPage,
             isPrepending = m.isPrepending, isAppending = m.isAppending, prependError = m.prependError,
             appendError = m.appendError, prependGeneration = m.prependGeneration, resetEpoch = m.resetEpoch,
@@ -452,6 +457,59 @@ class ThreadDetailViewModel(
     fun retryAppend(priority: AccessPriority = AccessPriority.UserExplicit) =
         launchDirectionalPage(prepend = false, isRetry = true, priority = priority)
 
+    /**
+     * 全文朗读前顺序补齐当前帖子尚未加载的分页（不改动滚动位置与阅读锚点）。
+     * 单页失败或超过上限时立即停止补页，返回当前已加载的全部楼层（按楼层号升序去重）。
+     */
+    suspend fun loadAllFloorsForReading(maxPages: Int = 40): List<PostFloor> {
+        val startGeneration = sessionGeneration
+        val deadline = System.currentTimeMillis() + 25_000L
+        var loadedPages = 0
+        while (loadedPages < maxPages && System.currentTimeMillis() < deadline) {
+            val cur = metaState.value
+            if (cur.tid.isBlank() || startGeneration != sessionGeneration) break
+            if (cur.isLoading) {
+                delay(120)
+                continue
+            }
+            val targetPage = when {
+                cur.firstLoadedPage > 1 -> cur.firstLoadedPage - 1
+                cur.lastLoadedPage < cur.lastPage -> cur.lastLoadedPage + 1
+                else -> break
+            }
+            if (targetPage !in 1..cur.lastPage) break
+            val flightKey = startGeneration to targetPage
+            if (!inFlightPages.add(flightKey)) {
+                delay(120)
+                continue
+            }
+            val result = try {
+                threadDetailRepository.loadPage(
+                    tid = cur.tid,
+                    page = targetPage,
+                    filter = cur.filter.toRepositoryFilter(),
+                    recordHistory = false,
+                    forumName = cur.forumName,
+                    priority = AccessPriority.UserBlocking,
+                )
+            } catch (_: Exception) {
+                break
+            } finally {
+                inFlightPages.remove(flightKey)
+            }
+            if (startGeneration != sessionGeneration) break
+            when (result) {
+                is ThreadDetailLoadResult.Success ->
+                    mergeDirectionalSuccess(targetPage < cur.firstLoadedPage, targetPage, result)
+                is ThreadDetailError -> break
+            }
+            loadedPages++
+        }
+        return metaState.value.rawFloors
+            .distinctBy { it.postId }
+            .sortedBy { it.floor }
+    }
+
     fun onVisiblePageChanged(visiblePage: Int) {
         metaState.update { cur ->
             val clamped = visiblePage.coerceIn(1, cur.lastPage.coerceAtLeast(1))
@@ -496,6 +554,7 @@ class ThreadDetailViewModel(
     fun refreshCurrentPage() {
         val cur = metaState.value
         if (cur.tid.isBlank()) return
+        threadDetailRepository.requestFreshPageLoad(cur.tid)
         loadInternal(cur.page, cur.filter, AccessPriority.UserExplicit, scrollToTop = false)
     }
 
@@ -548,6 +607,7 @@ class ThreadDetailViewModel(
     fun onReplySuccessAtTail(redirectedPage: ThreadDetailPage? = null) {
         val cur = metaState.value
         if (cur.tid.isBlank()) return
+        threadDetailRepository.invalidatePageCache(cur.tid)
         if (redirectedPage == null || redirectedPage.floors.isEmpty()) {
             loadLastPageInternal(smoothScroll = true)
             return
@@ -823,6 +883,7 @@ class ThreadDetailViewModel(
     fun onPostEdited(pid: String, page: Int? = null, redirectedPage: ThreadDetailPage? = null) {
         val cleanPid = pid.trim(); val cur = metaState.value
         if (cleanPid.isEmpty() || cur.tid.isBlank()) return
+        threadDetailRepository.invalidatePageCache(cur.tid)
         redirectedPage?.floors?.firstOrNull { it.postId == cleanPid }?.let { applyEditedFloorInPlace(cleanPid, it, redirectedPage.title); return }
         val gen = sessionGeneration
         val targetPage = cur.rawFloors.firstOrNull { it.postId == cleanPid }?.page?.takeIf { it > 0 } ?: page?.takeIf { it > 0 } ?: cur.page
@@ -876,6 +937,7 @@ class ThreadDetailViewModel(
             val result = runCatching { repo.submitPost(req) }.onFailure { if (it is CancellationException) throw it }.getOrElse { PostSubmitResult.NetworkError(it.message.orEmpty(), it) }
             if (gen != sessionGeneration) return@launch
             if (result is PostSubmitResult.Success) {
+                threadDetailRepository.invalidatePageCache(cur.tid)
                 handleDeleteFloorSuccess(floor, result)
             } else {
                 val err = mapDeleteFailure(result)
@@ -1281,22 +1343,34 @@ class ThreadDetailViewModel(
         if (cur.tid.isBlank()) return
         cancelPagingJobs()
         loadJob?.cancel()
+        slowLoadJob?.cancel()
         val generation = ++sessionGeneration
         metaState.update {
             it.copy(
                 requestedPage = requestedPage ?: it.requestedPage,
                 filter = requestedFilter ?: it.filter,
-                isLoading = true, isPrepending = false, isAppending = false, isAuthRequired = false,
+                isLoading = true, isSlowLoad = false, isPrepending = false, isAppending = false, isAuthRequired = false,
                 error = if (keepExistingFloorsOnError && it.rawFloors.isNotEmpty()) it.error else null,
                 prependError = null, appendError = null, challengeFailure = null,
                 pendingScroll = null, highlightedFloor = null, resetEpoch = generation,
             )
         }
+        slowLoadJob = viewModelScope.launch {
+            delay(SLOW_LOAD_FEEDBACK_MS)
+            if (generation == sessionGeneration && metaState.value.isLoading) {
+                metaState.update { it.copy(isSlowLoad = true) }
+            }
+        }
         loadJob = viewModelScope.launch {
             when (val res = fetch(cur)) {
-                is ThreadDetailLoadResult.Success -> if (generation == sessionGeneration) onSuccess(cur, res)
+                is ThreadDetailLoadResult.Success -> if (generation == sessionGeneration) {
+                    slowLoadJob?.cancel()
+                    metaState.update { it.copy(isSlowLoad = false) }
+                    onSuccess(cur, res)
+                }
                 is ThreadDetailError -> {
                     if (generation != sessionGeneration) return@launch
+                    slowLoadJob?.cancel()
                     if (res is ThreadDetailError.AuthRequired && onAuthRetry?.invoke() == true) return@launch
                     val mapped = UiErrorMapper.map(res)
                     val challengeFail = (res as? ThreadDetailError.ChallengeRequired)?.let { c ->
@@ -1304,10 +1378,11 @@ class ThreadDetailViewModel(
                     }
                     metaState.update { state ->
                         if (keepExistingFloorsOnError && state.rawFloors.isNotEmpty()) {
-                            state.copy(isLoading = false, notice = ThreadDetailNotice(++noticeSeq, mapped))
+                            state.copy(isLoading = false, isSlowLoad = false, notice = ThreadDetailNotice(++noticeSeq, mapped))
                         } else {
                             state.copy(
-                                rawFloors = emptyList(), isLoading = false, isPrepending = false, isAppending = false,
+                                rawFloors = emptyList(), isLoading = false, isSlowLoad = false,
+                                isPrepending = false, isAppending = false,
                                 isAuthRequired = res is ThreadDetailError.AuthRequired, error = mapped,
                                 prependError = null, appendError = null, challengeFailure = challengeFail,
                             )
@@ -1316,6 +1391,16 @@ class ThreadDetailViewModel(
                 }
             }
         }
+    }
+
+    fun cancelLoad() {
+        slowLoadJob?.cancel()
+        loadJob?.cancel()
+        metaState.update { it.copy(isLoading = false, isSlowLoad = false) }
+    }
+
+    companion object {
+        private const val SLOW_LOAD_FEEDBACK_MS = 6_000L
     }
 
     private fun resolveAuthorUid(res: ThreadDetailLoadResult.Success, floors: List<PostFloor>): String? =
@@ -1334,15 +1419,19 @@ class ThreadDetailViewModel(
         val resolvedPage = res.pageNumber.coerceAtLeast(1)
         val resolvedLastPage = res.lastPage.coerceAtLeast(resolvedPage)
         markHydratedIfNeeded(curTid)
+        val offlineNotice = if (res.offlineFallback) {
+            ThreadDetailNotice(++noticeSeq, UiError(R.string.thread_detail_offline_cache_notice))
+        } else null
         metaState.update {
             it.copy(
                 fid = res.fid.takeIf { f -> f > 0 } ?: it.fid,
                 title = res.title.ifBlank { it.title }, threadAuthorId = opUid ?: it.threadAuthorId, threadAuthorName = opName ?: it.threadAuthorName,
                 page = resolvedPage, requestedPage = resolvedPage, firstLoadedPage = resolvedPage, lastLoadedPage = resolvedPage,
                 lastPage = resolvedLastPage, filter = resolvedFilter, rawFloors = floors,
-                isLoading = false, isPrepending = false, isAppending = false, isAuthRequired = false,
+                isLoading = false, isSlowLoad = false, isPrepending = false, isAppending = false, isAuthRequired = false,
                 error = null, prependError = null, appendError = null, challengeFailure = null,
                 pendingScroll = pendingScroll, highlightedFloor = highlightedFloor, currentUserUid = resolvePageUserUid(res),
+                notice = offlineNotice ?: it.notice,
             )
         }
     }

@@ -33,6 +33,11 @@ import net.jejer.hipda.feature.threaddetail.interact.QuoteBlock
 import net.jejer.hipda.feature.threaddetail.media.LocalFloorImageIndex
 import net.jejer.hipda.feature.threaddetail.media.PostImageBlock
 import net.jejer.hipda.feature.threaddetail.media.hasValidGalleryViewerUrl
+import net.jejer.hipda.feature.threaddetail.media.resolveImageUrls
+import net.jejer.hipda.feature.threaddetail.ocr.FloorOcrCache
+import net.jejer.hipda.feature.threaddetail.ocr.ImageOcrResultCard
+import net.jejer.hipda.feature.threaddetail.ocr.LocalFloorOcrEnabled
+import net.jejer.hipda.feature.threaddetail.ocr.LocalFloorOcrResults
 import net.jejer.hipda.parser.threaddetail.ContentBlock
 import net.jejer.hipda.parser.threaddetail.InlineSpan
 import net.jejer.hipda.parser.threaddetail.TextFormat
@@ -164,6 +169,8 @@ fun PostBodyRenderer(
             }
         }
     }
+    val ocrEnabled = LocalFloorOcrEnabled.current
+    val ocrResults = LocalFloorOcrResults.current
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         var validImageIndex = 0
@@ -174,8 +181,16 @@ fun PostBodyRenderer(
                 is ContentBlock.GoToFloor -> PostGoToFloorBlockView(block, onJumpToFloor)
                 is ContentBlock.Image -> {
                     val floorImageIdx = if (hasValidGalleryViewerUrl(block)) validImageIndex++ else null
-                    CompositionLocalProvider(LocalFloorImageIndex provides floorImageIdx) {
-                        PostImageBlock(block, floorPostId, listState, onOpenImageViewer)
+                    val ocrKey = remember(block) {
+                        resolveImageUrls(block)?.let { urls -> FloorOcrCache.keyFor(urls.viewerUrl) }
+                    }
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CompositionLocalProvider(LocalFloorImageIndex provides floorImageIdx) {
+                            PostImageBlock(block, floorPostId, listState, onOpenImageViewer)
+                        }
+                        if (ocrEnabled && ocrKey != null) {
+                            ImageOcrResultCard(ocrResults[ocrKey])
+                        }
                     }
                 }
                 is ContentBlock.Attachment -> PostAttachmentBlockView(block, resolvedAttachmentHandler)

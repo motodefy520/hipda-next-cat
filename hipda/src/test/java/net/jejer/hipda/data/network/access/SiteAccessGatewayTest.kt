@@ -1027,7 +1027,7 @@ class SiteAccessGatewayTest {
 
     @Test
     fun stuckSolver_solveTimeoutResetsStateCountsFailedRoundAndAllowsSubsequentSolve() = runTest {
-        assertEquals(120.seconds, SiteAccessGateway.DEFAULT_SOLVE_TIMEOUT)
+        assertEquals(60.seconds, SiteAccessGateway.DEFAULT_SOLVE_TIMEOUT)
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =

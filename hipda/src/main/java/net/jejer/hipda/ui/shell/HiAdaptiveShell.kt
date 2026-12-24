@@ -145,6 +145,7 @@ private data class ShellContentScopeImpl(
 fun currentShellPaneLayout(
     leftCollapsedPref: Boolean,
     hasDetailContent: Boolean,
+    hideSidebarInThreePane: Boolean = false,
 ): ShellPaneLayout {
     val windowDpSize = LocalWindowInfo.current.containerDpSize
     val windowPosture = currentWindowAdaptiveInfoV2().windowPosture
@@ -164,6 +165,7 @@ fun currentShellPaneLayout(
         hingeBoundsDp = hingeBoundsDp,
         leftCollapsedPref = leftCollapsedPref,
         hasDetailContent = hasDetailContent,
+        hideSidebarInThreePane = hideSidebarInThreePane,
     )
 }
 
@@ -194,6 +196,7 @@ fun HiAdaptiveShell(
     isSecondaryPage: Boolean = hideBottomNavigation,
     hasOtherOverlay: Boolean = false,
     messagesUnreadCount: Int = 0,
+    hideSidebarInThreePane: Boolean = false,
     managesGlassSource: (ShellDestination) -> Boolean = { false },
     content: @Composable ShellContentScope.(ShellDestination, PaddingValues) -> Unit,
 ) {
@@ -215,6 +218,7 @@ fun HiAdaptiveShell(
     val paneLayout = currentShellPaneLayout(
         leftCollapsedPref = effectiveCollapsedPref,
         hasDetailContent = hasDetailContent,
+        hideSidebarInThreePane = hideSidebarInThreePane,
     )
     val mode = paneLayout.navigationMode
     val isSidebar = paneLayout.isSidebar
@@ -429,7 +433,8 @@ fun HiAdaptiveShell(
                         messagesUnreadCount,
                     ) {
                         val canOpenHere = canShowModalSidebar && isActiveDestination && (
-                            sidebarReplacesBottomPill || (!isSidebar && destination == ShellDestination.Forum)
+                            paneLayout.isSidebarHidden || sidebarReplacesBottomPill ||
+                                (!isSidebar && destination == ShellDestination.Forum)
                             )
                         val openDrawer: (() -> Unit)? = if (canOpenHere) {
                             { isModalDrawerOpen = true }

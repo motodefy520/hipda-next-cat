@@ -968,6 +968,7 @@ class ThreadBottomToolbarAutoHideTest {
                 browseHistoryDao = database.browseHistoryDao(),
                 readingPositionDao = database.readingPositionDao(),
                 notifyRepository = FakeNotifyRepository(),
+                pageHtmlCache = null,
             )
             val vm = ThreadDetailViewModel(detailRepo, gateway, authRepo, null, settingsRepo)
             var touchSlop = 0f

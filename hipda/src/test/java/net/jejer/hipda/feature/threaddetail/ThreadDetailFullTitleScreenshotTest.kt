@@ -90,7 +90,7 @@ class ThreadDetailFullTitleScreenshotTest {
     fun thread_detail_full_title_w340_step10_scale13_light() = captureFullTitle(
         name = "thread_detail_full_title_w340_step10_scale13_light",
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         expectedFontScale = 1.3f,
     )
 

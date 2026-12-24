@@ -41,7 +41,7 @@ class HiThemeTokensTest {
 
     @Test
     fun fontSizeSteps_match14To30SpWithDefault16SpAndCappedMaterialTypography() {
-        val expectedSp = listOf(14f, 15f, 16f, 17f, 18f, 20f, 22f, 24f, 27f, 30f)
+        val expectedSp = listOf(14f, 15f, 16f, 17f, 18f, 19f, 20f, 21f, 22f, 24f, 27f, 30f)
         assertEquals(expectedSp, HiFontSizeStep.entries.map { it.baseSp })
         assertEquals(HiFontSizeStep.STEP_3, HiFontSizeStep.DEFAULT)
         assertEquals(16f, HiFontSizeStep.DEFAULT.baseSp, 0.001f)
@@ -50,7 +50,7 @@ class HiThemeTokensTest {
             assertEquals(step, HiFontSizeStep.fromLevel(idx + 1))
         }
         assertEquals(HiFontSizeStep.DEFAULT, HiFontSizeStep.fromLevel(0))
-        assertEquals(HiFontSizeStep.DEFAULT, HiFontSizeStep.fromLevel(11))
+        assertEquals(HiFontSizeStep.DEFAULT, HiFontSizeStep.fromLevel(13))
         assertEquals(HiFontSizeStep.DEFAULT, HiFontSizeStep.fromLevel(99))
 
         HiFontSizeStep.entries.forEach { step ->
@@ -60,7 +60,7 @@ class HiThemeTokensTest {
                 val tokens = hiTypographyTokens(fontSizeStep = step, lineHeightPreset = preset)
                 val mt = tokens.materialTypography
 
-                // 正文与列表标题随全部 10 档（14–30sp）线性生效
+                // 正文与列表标题随全部 12 档（14–30sp）线性生效
                 assertEquals(step.baseSp.sp, tokens.postBody.fontSize)
                 assertEquals(step.baseSp * preset.multiplier, tokens.postBody.lineHeight.value, 0.01f)
                 assertEquals(step.baseSp.sp, tokens.threadTitle.fontSize)
@@ -70,7 +70,7 @@ class HiThemeTokensTest {
                 assertEquals(FontFamily.Default, tokens.postBody.fontFamily)
                 assertEquals(FontFamily.Default, tokens.threadTitle.fontFamily)
 
-                // MaterialTheme.typography 全系增量严格封顶 ±2sp（0..4 档逐值兼容，5..9 档不再膨胀）
+                // MaterialTheme.typography 全系增量严格封顶 ±2sp（0..4 档逐值兼容，5..11 档不再膨胀）
                 assertEquals((24f + chromeDelta).sp, mt.headlineMedium.fontSize)
                 assertEquals((24f + chromeDelta) * 1.3f, mt.headlineMedium.lineHeight.value, 0.01f)
                 assertEquals((20f + chromeDelta).sp, mt.headlineSmall.fontSize)

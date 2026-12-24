@@ -36,6 +36,10 @@
     <string name="settings_line_spacing_standard">标准</string>
     <string name="settings_line_spacing_loose">宽松</string>
     <string name="settings_swipe_back_title">整屏右滑返回</string>
+    <string name="settings_three_pane_hide_sidebar_title">三栏隐藏第一栏</string>
+    <string name="settings_three_pane_hide_sidebar_summary">默认隐藏左侧导航栏，从边缘右滑或点击菜单按钮打开</string>
+    <string name="settings_pane_auto_resize_animation_title">第二栏自适应动画</string>
+    <string name="settings_pane_auto_resize_animation_summary">关闭后第二栏与第三栏直接切换尺寸，无过渡动画</string>
 
     <!-- 论坛与发帖 -->
     <string name="settings_manage_forums_title">管理版块</string>
@@ -111,4 +115,16 @@
     <string name="settings_account_remove_cd">清除 %1$s 的登录信息</string>
     <string name="settings_account_remove_confirm_title">清除 %1$s 的保存密码？</string>
     <string name="settings_account_removed">已清除 %1$s 的登录信息</string>
+
+    <!-- 图片文字识别与翻译 -->
+    <string name="settings_image_ocr_title">图片文字识别与翻译</string>
+    <string name="settings_image_ocr_summary">长按帖子图片即可端侧识别文字，非中文自动译为简体；首次开启下载 PP-OCRv5 模型（约 21.5 MB），图片不外传</string>
+    <string name="settings_image_ocr_downloading">正在下载识别模型 %1$d%%</string>
+    <string name="settings_image_ocr_ready">识别模型已就绪，可离线识别</string>
+    <string name="settings_image_ocr_failed">模型下载失败：%1$s（点击重试）</string>
+    <string name="settings_translation_service_title">翻译服务</string>
+    <string name="settings_translation_service_microsoft">微软在线</string>
+    <string name="settings_translation_service_google">谷歌在线</string>
+    <string name="settings_translation_service_baidu">百度在线</string>
+    <string name="settings_translation_service_summary">默认谷歌为主、百度备选；选百度则百度主、谷歌备；选微软则微软主、谷歌备。全部不可用时保留原文并提示「译文暂不可用」</string>
 </resources>

@@ -319,7 +319,7 @@ class ThreadHighlightContrastAndRenderTest {
                 themeMode = HiThemeMode.LIGHT,
                 lightBackground = HiLightBackground.WARM_PAPER,
                 seed = HiColorPresets.Brand.toSeed(),
-                fontSizeStep = HiFontSizeStep.STEP_10,
+                fontSizeStep = HiFontSizeStep.STEP_12,
             ) {
                 observedScheme = MaterialTheme.colorScheme
                 CompositionLocalProvider(LocalHiImageLoader provides OfflineTestImageLoader) {

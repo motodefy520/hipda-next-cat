@@ -111,4 +111,19 @@ open class FakeSettingsRepository(
 
     override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) =
         state.update { it.copy(sidebarCollapsedLandscape = collapsed) }
+
+    override suspend fun setUpdateCheckEnabled(enabled: Boolean) =
+        state.update { it.copy(updateCheckEnabled = enabled) }
+
+    override suspend fun setImageOcrEnabled(enabled: Boolean) =
+        state.update { it.copy(imageOcrEnabled = enabled) }
+
+    override suspend fun setTranslationService(service: TranslationService) =
+        state.update { it.copy(translationService = service) }
+
+    override suspend fun setThreePaneSidebarHidden(hidden: Boolean) =
+        state.update { it.copy(threePaneSidebarHidden = hidden) }
+
+    override suspend fun setPaneAutoResizeAnimation(enabled: Boolean) =
+        state.update { it.copy(paneAutoResizeAnimation = enabled) }
 }

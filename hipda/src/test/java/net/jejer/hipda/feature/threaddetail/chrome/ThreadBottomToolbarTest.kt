@@ -597,7 +597,7 @@ class ThreadBottomToolbarTest {
         // 左侧回复槽为可伸缩主段（明显宽于楼层入口，且左对齐图标 + 「回复」）
         val replyBounds = composeRule.onNodeWithText("回复").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val floorBounds = composeRule.onNodeWithContentDescription("第 1 楼，点按展开楼层跳转").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val favBounds = composeRule.onNodeWithContentDescription("收藏").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val favBounds = composeRule.onNodeWithContentDescription("刷新").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val replyWidthDp = with(composeRule.density) { replyBounds.width.toDp() }
         val floorWidthDp = with(composeRule.density) { floorBounds.width.toDp() }
         assertTrue("411dp 下左侧回复槽应为可伸缩主段（>= 160dp），实际 $replyWidthDp", replyWidthDp >= 160.dp)
@@ -882,17 +882,19 @@ class ThreadBottomToolbarTest {
 
             // 1. 收藏 -> 立即切为取消收藏 + DetailPane Snackbar「已收藏」「撤销」-> 点击撤销恢复「收藏」
             server.enqueue(ajaxXmlResponse("主题已成功添加到收藏夹中"))
-            composeRule.onNodeWithContentDescription("收藏")
+            composeRule.onNodeWithContentDescription("更多")
                 .assertIsDisplayed()
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
                 .performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("收藏").assertIsDisplayed().performClick()
             awaitWallCondition(5_000L, { "snackbars=$snackbars req=${server.requestCount} state=${vm.uiState.value}" }) {
                 snackbars.any { it.message == "已收藏" }
             }
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithContentDescription("取消收藏").assertIsDisplayed()
+            assertTrue("收藏后状态应变为已收藏", vm.uiState.value.isFavorited)
             assertEquals("已收藏", snackbars.last().message)
             assertEquals(PaneSnackbarTarget.DetailPane, snackbars.last().target)
             assertEquals("撤销", snackbars.last().actionLabel)
@@ -905,21 +907,21 @@ class ThreadBottomToolbarTest {
                 !vm.uiState.value.isFavorited && !favoriteRepo.isFavorite("2602293") && server.requestCount >= 2
             }
             composeRule.waitForIdle()
-            composeRule.onNodeWithContentDescription("收藏").assertIsDisplayed()
+            assertFalse(vm.uiState.value.isFavorited)
             val favUndoReq = server.takeRequest()
             assertTrue(favUndoReq.target.contains("item=favorites") && favUndoReq.target.contains("action=remove"))
 
-            // 2. 更多菜单含 只看楼主（顶部收纳）+ 刷新/关注/复制链接/在浏览器中打开/分享，不含重复的 收藏/举报
+            // 2. 更多菜单含 只看楼主（顶部收纳）+ 收藏/关注/复制链接/在浏览器中打开/分享；刷新已移到工具栏，菜单不再重复
             composeRule.onNodeWithContentDescription("更多")
                 .assertIsDisplayed()
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
                 .performClick()
             composeRule.waitForIdle()
-            for (item in listOf("只看楼主", "刷新", "关注", "复制链接", "在浏览器中打开", "分享")) {
+            for (item in listOf("只看楼主", "收藏", "关注", "复制链接", "在浏览器中打开", "分享")) {
                 composeRule.onNodeWithText(item).assertIsDisplayed()
             }
-            assertEquals("更多菜单不得重复出现收藏", 0, composeRule.onAllNodesWithText("收藏").fetchSemanticsNodes().size)
+            assertEquals("更多菜单不得重复出现刷新", 0, composeRule.onAllNodesWithText("刷新").fetchSemanticsNodes().size)
             assertEquals("更多菜单不得出现举报", 0, composeRule.onAllNodesWithText("举报").fetchSemanticsNodes().size)
 
             // 点击 关注 -> DetailPane Snackbar「已关注」「撤销」
@@ -966,7 +968,9 @@ class ThreadBottomToolbarTest {
             authRepo.signOut()
             composeRule.waitForIdle()
             val reqCountBefore = server.requestCount
-            composeRule.onNodeWithContentDescription("收藏").performClick()
+            composeRule.onNodeWithContentDescription("更多").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("收藏").performClick()
             composeRule.waitForIdle()
             assertEquals("游客态点击收藏不得发网", reqCountBefore, server.requestCount)
             assertEquals("登录后即可操作", snackbars.last().message)
@@ -1175,7 +1179,7 @@ class ThreadBottomToolbarTest {
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
                 .fetchSemanticsNode().boundsInRoot
-            val favBounds = composeRule.onNodeWithContentDescription("收藏")
+            val favBounds = composeRule.onNodeWithContentDescription("刷新")
                 .assertIsDisplayed()
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)

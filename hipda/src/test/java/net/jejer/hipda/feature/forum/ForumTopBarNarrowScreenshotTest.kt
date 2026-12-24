@@ -49,7 +49,7 @@ class ForumTopBarNarrowScreenshotTest {
     @Config(qualifiers = "w160dp-h48dp-xhdpi")
     fun forum_topbar_bs_w160_30sp_light() = captureBuyAndSellTopBar160(
         name = "forum_topbar_bs_w160_30sp_light",
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
     )
 
     private fun captureBuyAndSellTopBar160(name: String, fontSizeStep: HiFontSizeStep) {

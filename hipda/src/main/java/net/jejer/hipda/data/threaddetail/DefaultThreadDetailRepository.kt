@@ -1,10 +1,17 @@
 package net.jejer.hipda.data.threaddetail
 
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -49,9 +56,14 @@ class DefaultThreadDetailRepository internal constructor(
     private val notifyRepository: NotifyRepository,
     private val clock: () -> Long,
     private val maxBrowseHistory: Int,
+    private val pageHtmlCache: ThreadPageHtmlCache? = null,
 ) : ThreadDetailRepository {
 
     private val readingPositionMutex = Mutex()
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val backgroundRefreshJobs = ConcurrentHashMap<String, Job>()
+    private val prefetchJobs = ConcurrentHashMap<String, Job>()
+    private val freshLoadTids = ConcurrentHashMap.newKeySet<String>()
 
     init {
         require(maxBrowseHistory >= 1) { "maxBrowseHistory must be >= 1" }
@@ -66,6 +78,7 @@ class DefaultThreadDetailRepository internal constructor(
         browseHistoryDao: BrowseHistoryDao,
         readingPositionDao: ReadingPositionDao,
         notifyRepository: NotifyRepository,
+        pageHtmlCache: ThreadPageHtmlCache? = null,
     ) : this(
         forumHttpClient = forumHttpClient,
         authRepository = authRepository,
@@ -76,6 +89,7 @@ class DefaultThreadDetailRepository internal constructor(
         notifyRepository = notifyRepository,
         clock = System::currentTimeMillis,
         maxBrowseHistory = DEFAULT_MAX_BROWSE_HISTORY,
+        pageHtmlCache = pageHtmlCache,
     )
 
     override suspend fun loadPage(
@@ -207,6 +221,41 @@ class DefaultThreadDetailRepository internal constructor(
             priority = priority,
         )
     }
+
+    override fun invalidatePageCache(tid: String) {
+        val normalized = validatePositiveId(tid) ?: return
+        pageHtmlCache?.invalidateThread(normalized)
+    }
+
+    override fun requestFreshPageLoad(tid: String) {
+        val normalized = validatePositiveId(tid) ?: return
+        freshLoadTids.add(normalized)
+    }
+
+    override suspend fun hasCachedFirstPage(tid: String): Boolean {
+        val cache = pageHtmlCache ?: return false
+        val normalized = validatePositiveId(tid) ?: return false
+        val relativePath = buildViewThreadPath(tid = normalized, page = 1, authorId = null)
+        val forumServer = settingsRepository.settings.first().forumServer
+        val key = cache.key(authRepository.currentAccount.value?.uid, forumServer, relativePath)
+        return cache.get(normalized, key) != null
+    }
+
+    override suspend fun warmFirstPage(tid: String): Boolean {
+        val normalized = validatePositiveId(tid) ?: return false
+        if (hasCachedFirstPage(normalized)) return true
+        val result = loadPage(
+            tid = normalized,
+            page = 1,
+            filter = ThreadDetailFilter.All,
+            recordHistory = false,
+            priority = AccessPriority.BackgroundSilent,
+        )
+        return result is ThreadDetailLoadResult.Success
+    }
+
+    private fun extractCacheableTid(relativePath: String): String? =
+        CACHEABLE_VIEW_THREAD_REGEX.matchEntire(relativePath)?.groupValues?.get(1)?.let(::validatePositiveId)
 
     override suspend fun getReadingPosition(tid: String): ReadingPositionEntity? {
         val normalizedTid = validatePositiveId(tid) ?: return null
@@ -346,6 +395,7 @@ class DefaultThreadDetailRepository internal constructor(
             is PollVotePostOutcome.Failed -> outcome.error
 
             is PollVotePostOutcome.Succeeded -> {
+                invalidatePageCache(normalizedTid)
                 val landedDoc = outcome.landedPageDoc
                 if (landedDoc != null) {
                     val forumBaseUrl = deriveForumBaseUrl(forumServer)
@@ -437,6 +487,54 @@ class DefaultThreadDetailRepository internal constructor(
     ): ThreadDetailLoadResult {
         val forumServer = settingsRepository.settings.first().forumServer
         val accountUidAtStart = authRepository.currentAccount.value?.uid
+        val cache = pageHtmlCache
+        val forceFresh = tidHint?.let { freshLoadTids.remove(it) } == true
+        val cachedTid = if (cache != null) extractCacheableTid(relativePath) else null
+        val cacheKey = if (cachedTid != null && cache != null) {
+            cache.key(accountUidAtStart, forumServer, relativePath)
+        } else {
+            null
+        }
+        val cachedEntry = if (!forceFresh && cachedTid != null && cacheKey != null) cache!!.get(cachedTid, cacheKey) else null
+        val cacheAgeMs = if (cachedEntry != null) (clock() - cachedEntry.savedAtMs).coerceAtLeast(0L) else Long.MAX_VALUE
+
+        if (cachedEntry != null && cachedTid != null && cacheKey != null &&
+            cacheAgeMs <= ThreadPageHtmlCacheStore.STALE_TTL_MS
+        ) {
+            val cachedResult = buildSuccessFromHtml(
+                html = cachedEntry.html,
+                finalUrl = cachedEntry.finalUrl,
+                forumServer = forumServer,
+                tidHint = tidHint,
+                filter = filter,
+                knownThreadAuthorId = knownThreadAuthorId,
+                fallbackOpAuthor = fallbackOpAuthor,
+                targetPostId = targetPostId,
+                recordHistory = recordHistory,
+                forumName = forumName,
+                requireAuth = requireAuth,
+                fromCache = true,
+            )
+            if (cachedResult is ThreadDetailLoadResult.Success) {
+                if (cacheAgeMs > ThreadPageHtmlCacheStore.FRESH_TTL_MS) {
+                    scheduleBackgroundRefresh(
+                        tid = cachedTid,
+                        key = cacheKey,
+                        relativePath = relativePath,
+                        forumServer = forumServer,
+                        tidHint = tidHint,
+                        filter = filter,
+                        knownThreadAuthorId = knownThreadAuthorId,
+                        fallbackOpAuthor = fallbackOpAuthor,
+                        targetPostId = targetPostId,
+                        forumName = forumName,
+                        requireAuth = requireAuth,
+                    )
+                }
+                return cachedResult
+            }
+        }
+
         val response = try {
             forumHttpClient.getHtml(
                 relativePath = relativePath,
@@ -444,14 +542,72 @@ class DefaultThreadDetailRepository internal constructor(
                 requireAuth = requireAuth,
             )
         } catch (e: IOException) {
+            if (cachedEntry != null && cachedTid != null &&
+                cacheAgeMs <= ThreadPageHtmlCacheStore.FALLBACK_TTL_MS
+            ) {
+                val fallback = buildSuccessFromHtml(
+                    html = cachedEntry.html,
+                    finalUrl = cachedEntry.finalUrl,
+                    forumServer = forumServer,
+                    tidHint = tidHint,
+                    filter = filter,
+                    knownThreadAuthorId = knownThreadAuthorId,
+                    fallbackOpAuthor = fallbackOpAuthor,
+                    targetPostId = targetPostId,
+                    recordHistory = recordHistory,
+                    forumName = forumName,
+                    requireAuth = requireAuth,
+                    fromCache = true,
+                    offlineFallback = true,
+                )
+                if (fallback is ThreadDetailLoadResult.Success) return fallback
+            }
             return mapThreadDetailIoException(e)
         }
 
-        val doc = Jsoup.parse(response.html)
+        val result = buildSuccessFromHtml(
+            html = response.html,
+            finalUrl = response.url,
+            forumServer = forumServer,
+            tidHint = tidHint,
+            filter = filter,
+            knownThreadAuthorId = knownThreadAuthorId,
+            fallbackOpAuthor = fallbackOpAuthor,
+            targetPostId = targetPostId,
+            recordHistory = recordHistory,
+            forumName = forumName,
+            requireAuth = requireAuth,
+        )
+        if (result is ThreadDetailLoadResult.Success && cachedTid != null && cacheKey != null &&
+            result.page.hasPostList && result.page.meta.errorMessage == null
+        ) {
+            cache!!.put(cachedTid, cacheKey, response.html, response.url, clock())
+            schedulePrefetchNextPage(cachedTid, result, filter, priority)
+        }
+        return result
+    }
+
+    private suspend fun buildSuccessFromHtml(
+        html: String,
+        finalUrl: String,
+        forumServer: String,
+        tidHint: String?,
+        filter: ThreadDetailFilter,
+        knownThreadAuthorId: String?,
+        fallbackOpAuthor: String?,
+        targetPostId: String?,
+        recordHistory: Boolean,
+        forumName: String?,
+        requireAuth: Boolean,
+        fromCache: Boolean = false,
+        offlineFallback: Boolean = false,
+    ): ThreadDetailLoadResult {
+        val accountUidAtStart = authRepository.currentAccount.value?.uid
+        val doc = Jsoup.parse(html)
         val forumBaseUrl = deriveForumBaseUrl(forumServer)
         val avatarBaseUrl = deriveAvatarBaseUrl(forumBaseUrl)
         val effectiveTidHint = tidHint
-            ?: extractTidFromUrl(response.url)
+            ?: extractTidFromUrl(finalUrl)
             ?: extractTidFromHeadScript(doc)
         val parsed = ThreadDetailParser.parse(
             doc = doc,
@@ -491,7 +647,81 @@ class DefaultThreadDetailRepository internal constructor(
             threadAuthorId = resolvedThreadAuthorId,
             forumName = resolvedForumName,
             targetPostId = targetPostId,
+            fromCache = fromCache,
+            offlineFallback = offlineFallback,
         )
+    }
+
+    private fun scheduleBackgroundRefresh(
+        tid: String,
+        key: String,
+        relativePath: String,
+        forumServer: String,
+        tidHint: String?,
+        filter: ThreadDetailFilter,
+        knownThreadAuthorId: String?,
+        fallbackOpAuthor: String?,
+        targetPostId: String?,
+        forumName: String?,
+        requireAuth: Boolean,
+    ) {
+        val cache = pageHtmlCache ?: return
+        if (backgroundRefreshJobs.containsKey(key)) return
+        val job = backgroundScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val response = forumHttpClient.getHtml(
+                    relativePath = relativePath,
+                    priority = AccessPriority.BackgroundSilent,
+                    requireAuth = requireAuth,
+                )
+                val doc = Jsoup.parse(response.html)
+                val parsed = ThreadDetailParser.parse(
+                    doc = doc,
+                    tid = tidHint ?: extractTidFromUrl(response.url) ?: tid,
+                    avatarBaseUrl = deriveAvatarBaseUrl(deriveForumBaseUrl(forumServer)),
+                    forumBaseUrl = deriveForumBaseUrl(forumServer),
+                )
+                if (parsed.hasPostList && parsed.meta.errorMessage == null) {
+                    cache.put(tid, key, response.html, response.url, clock())
+                }
+            } catch (_: Exception) {
+                // Best-effort refresh: cached content remains usable.
+            } finally {
+                backgroundRefreshJobs.remove(key, coroutineContext[Job])
+            }
+        }
+        if (backgroundRefreshJobs.putIfAbsent(key, job) == null) job.start() else job.cancel()
+    }
+
+    private fun schedulePrefetchNextPage(
+        tid: String,
+        loaded: ThreadDetailLoadResult.Success,
+        filter: ThreadDetailFilter,
+        priority: AccessPriority,
+    ) {
+        if (pageHtmlCache == null) return
+        if (priority == AccessPriority.BackgroundSilent) return
+        if (filter is ThreadDetailFilter.AuthorOnly && filter.authorId == null) return
+        val nextPage = loaded.page.page + 1
+        if (nextPage > loaded.page.lastPage) return
+        val jobKey = "$tid:$nextPage:${filter.hashCode()}"
+        if (prefetchJobs.containsKey(jobKey)) return
+        val job = backgroundScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                loadPage(
+                    tid = tid,
+                    page = nextPage,
+                    filter = filter,
+                    recordHistory = false,
+                    priority = AccessPriority.BackgroundSilent,
+                )
+            } catch (_: Exception) {
+                // Prefetch is best-effort.
+            } finally {
+                prefetchJobs.remove(jobKey, coroutineContext[Job])
+            }
+        }
+        if (prefetchJobs.putIfAbsent(jobKey, job) == null) job.start() else job.cancel()
     }
 
     private suspend fun recordBrowseHistoryIfValid(
@@ -794,6 +1024,8 @@ class DefaultThreadDetailRepository internal constructor(
         )
 
         private val HEAD_SCRIPT_TID_REGEX = Regex("""\btid\s*=\s*parseInt\(\s*['"](\d+)['"]\s*\)""")
+        private val CACHEABLE_VIEW_THREAD_REGEX =
+            Regex("""^viewthread\.php\?tid=(\d+)&page=(\d+)(?:&authorid=(\d+))?$""")
 
         internal fun validatePositiveId(raw: String?): String? {
             val trimmed = raw?.trim() ?: return null

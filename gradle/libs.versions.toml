@@ -39,6 +39,9 @@ coil = "3.6.3"
 telephoto = "0.19.0"
 exifinterface = "1.4.2"
 
+# On-device OCR
+onnxruntime = "1.23.2"
+
 # Storage & Crypto
 room = "2.8.5"
 datastore = "1.3.0"
@@ -125,6 +128,9 @@ coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
 telephoto-zoomable-image-coil3 = { module = "me.saket.telephoto:zoomable-image-coil3", version.ref = "telephoto" }
 androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exifinterface" }
+
+# On-device OCR
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 
 # Storage & Crypto
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }

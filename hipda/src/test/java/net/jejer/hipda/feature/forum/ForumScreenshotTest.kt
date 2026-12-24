@@ -199,7 +199,7 @@ class ForumScreenshotTest {
     fun forum_w411_h891_step10_font130_light() = captureForum(
         name = "forum_w411_h891_step10_font130_light",
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
     )
 
     @Test
@@ -207,7 +207,7 @@ class ForumScreenshotTest {
     fun forum_w340_h800_step10_font130_light() = captureForum(
         name = "forum_w340_h800_step10_font130_light",
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
     )
 
     @Test

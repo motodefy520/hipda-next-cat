@@ -199,7 +199,7 @@ class HiNavigationPillSizeTest {
     @Test
     @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 1.3f)
     fun largeFont_step10_font130_w411_allFourLabelsUnclippedNoEllipsis_andPillAtLeast56dp() =
-        assertLargeFontBottomPillUnclipped(HiFontSizeStep.STEP_10)
+        assertLargeFontBottomPillUnclipped(HiFontSizeStep.STEP_12)
 
     private fun assertLargeFontBottomPillUnclipped(fontSizeStep: HiFontSizeStep) =
         withAnimatorDurationScale(0f) {
@@ -308,7 +308,7 @@ class HiNavigationPillSizeTest {
     @Test
     @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 1.3f)
     fun unreadBadge_largeFontStep10_99Plus_fullyVisibleAndUnclipped() =
-        assertLargeFontUnreadBadgeUnclipped(HiFontSizeStep.STEP_10)
+        assertLargeFontUnreadBadgeUnclipped(HiFontSizeStep.STEP_12)
 
     private fun assertLargeFontUnreadBadgeUnclipped(fontSizeStep: HiFontSizeStep) = withAnimatorDurationScale(0f) {
         setContent {

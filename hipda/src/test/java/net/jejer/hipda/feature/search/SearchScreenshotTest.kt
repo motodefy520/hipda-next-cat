@@ -120,7 +120,7 @@ class SearchScreenshotTest {
     fun search_initial_w340_step10_font130_light() = captureSearch(
         name = "search_initial_w340_step10_font130_light",
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         uiState = SearchUiState(
             recentHistory = listOf("Galaxy Z Fold8 三栏", "富士直出配色", "机械键盘消音棉"),
         ),
@@ -131,7 +131,7 @@ class SearchScreenshotTest {
     fun search_initial_w340_step10_font130_dark() = captureSearch(
         name = "search_initial_w340_step10_font130_dark",
         themeMode = HiThemeMode.DARK,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         uiState = SearchUiState(
             fullText = true,
             recentHistory = listOf("Galaxy Z Fold8 三栏", "富士直出配色", "机械键盘消音棉"),

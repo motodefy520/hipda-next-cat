@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -23,12 +24,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -39,6 +45,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import coil3.BitmapImage
 import coil3.Image as CoilImage
 import coil3.compose.asPainter
 import coil3.decode.DataSource
@@ -55,6 +62,9 @@ import net.jejer.hipda.feature.common.ImageViewerLaunchArgs
 import net.jejer.hipda.feature.common.LocalImageViewerBoundsRegistry
 import net.jejer.hipda.feature.common.currentHiImageLoader
 import net.jejer.hipda.feature.common.imageViewerBoundsKey
+import net.jejer.hipda.feature.threaddetail.ocr.FloorOcrCache
+import net.jejer.hipda.feature.threaddetail.ocr.LocalFloorOcrCoordinator
+import net.jejer.hipda.feature.threaddetail.ocr.LocalFloorOcrEnabled
 import net.jejer.hipda.parser.threaddetail.ContentBlock
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
@@ -83,6 +93,23 @@ internal enum class ImageHeightChangeBranch {
 private class PostImageLayoutTracker {
     var coords: LayoutCoordinates? = null
     var boundsInWindow: Rect? = null
+}
+
+/**
+ * Consume only the initial press event in the Main pass, after the inner image
+ * `combinedClickable` has observed it. This keeps the parent floor's long-press
+ * context menu from opening on image long-press, while leaving move/up events
+ * unconsumed so LazyColumn scrolling still works.
+ */
+private fun Modifier.consumeInitialPress(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            if (event.type == PointerEventType.Press) {
+                event.changes.forEach { if (it.pressed) it.consume() }
+            }
+        }
+    }
 }
 
 /**
@@ -290,6 +317,23 @@ fun PostImageBlock(
     }
     val latestBoundsKey by rememberUpdatedState(boundsKey)
     val latestMatchedIndex by rememberUpdatedState(resolvedFloorImageIndex)
+
+    // 长按图片触发端侧 OCR（不随滚动可见性自动识别）。
+    val ocrEnabled = LocalFloorOcrEnabled.current
+    val ocrCoordinator = LocalFloorOcrCoordinator.current
+    val ocrKey = remember(viewerUrl, displayUrl) { FloorOcrCache.keyFor(viewerUrl ?: displayUrl.orEmpty()) }
+    val ocrInteractive = ocrEnabled && ocrCoordinator != null && displayUrl != null
+    val haptic = LocalHapticFeedback.current
+    val onOcrLongPress = {
+        val coordinator = ocrCoordinator
+        val loadedImage = (loadState as? PostImageLoadState.Loaded)?.image
+        val url = viewerUrl ?: displayUrl
+        if (ocrEnabled && coordinator != null && displayUrl != null && loadedImage != null && url != null) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            coordinator.requestOcr(ocrKey, url) { (loadedImage as? BitmapImage)?.bitmap }
+        }
+    }
+    val latestOcrLongPress by rememberUpdatedState(onOcrLongPress)
     DisposableEffect(boundsRegistry, boundsKey) {
         if (boundsRegistry != null && boundsKey != null) layoutTracker.coords?.let { boundsRegistry.update(boundsKey, it) }
         onDispose { if (boundsRegistry != null && boundsKey != null) boundsRegistry.remove(boundsKey, layoutTracker.coords) }
@@ -326,27 +370,32 @@ fun PostImageBlock(
                 val painter = remember(current.image, context) { current.image.asPainter(context) }
                 val imageAlpha = if (current.instant) 1f else animatedAlpha
                 val interaction = remember { MutableInteractionSource() }
+                val openViewer: () -> Unit = {
+                    verifiedViewerUrl?.let { url ->
+                        onOpenImageViewer(
+                            buildGalleryLaunchArgs(
+                                clickedUrl = url,
+                                floorPostId = floorPostId,
+                                gallery = latestThreadGallery,
+                                sourceBoundsInWindow = layoutTracker.boundsInWindow,
+                                imageIndexInFloor = latestMatchedIndex,
+                                fallbackBoundsKey = latestBoundsKey,
+                                clickedThumbnailUrl = displayUrl,
+                            ),
+                        )
+                    }
+                }
+                val latestOpenViewer by rememberUpdatedState(openViewer)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clickable(
+                        .then(if (ocrInteractive) Modifier.consumeInitialPress() else Modifier)
+                        .combinedClickable(
                             interactionSource = interaction,
                             indication = LocalIndication.current,
                             role = Role.Image,
-                            onClick = {
-                                val url = verifiedViewerUrl ?: return@clickable
-                                onOpenImageViewer(
-                                    buildGalleryLaunchArgs(
-                                        clickedUrl = url,
-                                        floorPostId = floorPostId,
-                                        gallery = latestThreadGallery,
-                                        sourceBoundsInWindow = layoutTracker.boundsInWindow,
-                                        imageIndexInFloor = latestMatchedIndex,
-                                        fallbackBoundsKey = latestBoundsKey,
-                                        clickedThumbnailUrl = displayUrl,
-                                    ),
-                                )
-                            },
+                            onClick = { latestOpenViewer() },
+                            onLongClick = if (ocrInteractive) { { latestOcrLongPress() } } else null,
                         ),
                 ) {
                     Image(

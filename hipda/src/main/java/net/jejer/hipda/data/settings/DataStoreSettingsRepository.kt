@@ -33,6 +33,8 @@ internal object SettingsPreferenceKeys {
     val THREAD_LIST_LAYOUT = stringPreferencesKey("thread_list_layout")
     val THREAD_LIST_ZEBRA = booleanPreferencesKey("thread_list_zebra")
     val FONT_STEP = intPreferencesKey("font_step")
+    /** 字号档位表版本：2 表示已按 12 档（含 19sp/21sp）索引存储，见 FontStepMigration。 */
+    val FONT_STEP_SCHEMA = intPreferencesKey("font_step_schema")
     val LINE_SPACING = stringPreferencesKey("line_spacing")
     val SWIPE_BACK_ENABLED = booleanPreferencesKey("swipe_back_enabled")
 
@@ -55,6 +57,9 @@ internal object SettingsPreferenceKeys {
     val FORUM_SERVER = stringPreferencesKey("forum_server")
     val IMAGE_CACHE_LIMIT_MB = intPreferencesKey("image_cache_limit_mb")
 
+    // 更新
+    val UPDATE_CHECK_ENABLED = booleanPreferencesKey("update_check_enabled")
+
     // 界面状态
     val PANE_SPLIT_PORTRAIT = stringPreferencesKey("pane_split_portrait")
     val PANE_SPLIT_LANDSCAPE = stringPreferencesKey("pane_split_landscape")
@@ -62,6 +67,10 @@ internal object SettingsPreferenceKeys {
     val PANE_MIDDLE_WIDTH_LANDSCAPE_DP = intPreferencesKey("pane_middle_width_landscape_dp")
     val SIDEBAR_COLLAPSED_PORTRAIT = booleanPreferencesKey("sidebar_collapsed_portrait")
     val SIDEBAR_COLLAPSED_LANDSCAPE = booleanPreferencesKey("sidebar_collapsed_landscape")
+    val THREE_PANE_SIDEBAR_HIDDEN = booleanPreferencesKey("three_pane_sidebar_hidden")
+    val PANE_AUTO_RESIZE_ANIMATION = booleanPreferencesKey("pane_auto_resize_animation")
+    val IMAGE_OCR_ENABLED = booleanPreferencesKey("image_ocr_enabled")
+    val TRANSLATION_SERVICE = stringPreferencesKey("translation_service")
 }
 
 class DataStoreSettingsRepository(
@@ -152,6 +161,9 @@ class DataStoreSettingsRepository(
     override suspend fun setImageCacheLimitMb(limitMb: Int) =
         setPreference(SettingsPreferenceKeys.IMAGE_CACHE_LIMIT_MB, sanitizeImageCacheLimitMb(limitMb))
 
+    override suspend fun setUpdateCheckEnabled(enabled: Boolean) =
+        setPreference(SettingsPreferenceKeys.UPDATE_CHECK_ENABLED, enabled)
+
     override suspend fun setPaneSplitPortrait(split: PaneSplit) =
         setPaneSplit(SettingsPreferenceKeys.PANE_SPLIT_PORTRAIT, SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_PORTRAIT_DP, split)
 
@@ -169,6 +181,18 @@ class DataStoreSettingsRepository(
 
     override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) =
         setPreference(SettingsPreferenceKeys.SIDEBAR_COLLAPSED_LANDSCAPE, collapsed)
+
+    override suspend fun setThreePaneSidebarHidden(hidden: Boolean) =
+        setPreference(SettingsPreferenceKeys.THREE_PANE_SIDEBAR_HIDDEN, hidden)
+
+    override suspend fun setPaneAutoResizeAnimation(enabled: Boolean) =
+        setPreference(SettingsPreferenceKeys.PANE_AUTO_RESIZE_ANIMATION, enabled)
+
+    override suspend fun setImageOcrEnabled(enabled: Boolean) =
+        setPreference(SettingsPreferenceKeys.IMAGE_OCR_ENABLED, enabled)
+
+    override suspend fun setTranslationService(service: TranslationService) =
+        setPreference(SettingsPreferenceKeys.TRANSLATION_SERVICE, service.name)
 
     private suspend fun setPaneSplit(splitKey: Preferences.Key<String>, widthKey: Preferences.Key<Int>, split: PaneSplit) {
         dataStore.edit { prefs ->
@@ -251,6 +275,13 @@ class DataStoreSettingsRepository(
         imageCacheLimitMb = sanitizeImageCacheLimitMb(
             prefs.safeInt(SettingsPreferenceKeys.IMAGE_CACHE_LIMIT_MB),
         ),
+        updateCheckEnabled = prefs.safeBoolean(SettingsPreferenceKeys.UPDATE_CHECK_ENABLED) ?: false,
+        imageOcrEnabled = prefs.safeBoolean(SettingsPreferenceKeys.IMAGE_OCR_ENABLED) ?: false,
+        translationService = parseEnumOrDefault(
+            raw = prefs.safeString(SettingsPreferenceKeys.TRANSLATION_SERVICE),
+            entries = TranslationService.entries,
+            default = TranslationService.GOOGLE,
+        ),
         paneSplitPortrait = parseEnumOrDefault(
             raw = prefs.safeString(SettingsPreferenceKeys.PANE_SPLIT_PORTRAIT),
             entries = PaneSplit.entries,
@@ -267,6 +298,10 @@ class DataStoreSettingsRepository(
             prefs.safeBoolean(SettingsPreferenceKeys.SIDEBAR_COLLAPSED_PORTRAIT) ?: false,
         sidebarCollapsedLandscape =
             prefs.safeBoolean(SettingsPreferenceKeys.SIDEBAR_COLLAPSED_LANDSCAPE) ?: false,
+        threePaneSidebarHidden =
+            prefs.safeBoolean(SettingsPreferenceKeys.THREE_PANE_SIDEBAR_HIDDEN) ?: true,
+        paneAutoResizeAnimation =
+            prefs.safeBoolean(SettingsPreferenceKeys.PANE_AUTO_RESIZE_ANIMATION) ?: true,
     )
 
     private fun Preferences.safeInt(key: Preferences.Key<Int>): Int? = asMap()[key] as? Int

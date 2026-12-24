@@ -51,6 +51,8 @@ import net.jejer.hipda.data.update.UpdateFailure
 import net.jejer.hipda.data.update.UpdateState
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.routing.ExternalLinkOpener
+import net.jejer.hipda.feature.threaddetail.ocr.OcrModelStatus
+import net.jejer.hipda.feature.threaddetail.ocr.ThreadOcrCoordinator
 import net.jejer.hipda.feature.update.GITHUB_RELEASES_LATEST_URL
 import net.jejer.hipda.service.hasNotificationPermission
 import net.jejer.hipda.ui.designsystem.*
@@ -366,6 +368,8 @@ fun SettingsDetailPane(
                     SettingsGroup.About -> aboutItems(
                         appVersionName = appVersionName,
                         updateState = updateState,
+                        updateCheckEnabled = uiState.settings.updateCheckEnabled,
+                        onSetUpdateCheckEnabled = viewModel::setUpdateCheckEnabled,
                         onCheckForUpdates = onCheckForUpdates,
                         onOpenReleasePage = {
                             if (!externalLinkOpener.open(GITHUB_RELEASES_LATEST_URL)) showContentSnackbar(releasePageNoBrowserMsg)
@@ -428,6 +432,74 @@ private fun LazyListScope.appearanceItems(settings: AppSettings, isDynamicColorS
                 settings.lineSpacing, vm::setLineSpacing,
             )
             SwitchSettingRow(stringResource(R.string.settings_swipe_back_title), null, settings.swipeBackEnabled, vm::setSwipeBackEnabled)
+            SwitchSettingRow(
+                stringResource(R.string.settings_three_pane_hide_sidebar_title),
+                stringResource(R.string.settings_three_pane_hide_sidebar_summary),
+                settings.threePaneSidebarHidden,
+                vm::setThreePaneSidebarHidden,
+            )
+            SwitchSettingRow(
+                stringResource(R.string.settings_pane_auto_resize_animation_title),
+                stringResource(R.string.settings_pane_auto_resize_animation_summary),
+                settings.paneAutoResizeAnimation,
+                vm::setPaneAutoResizeAnimation,
+            )
+            SwitchSettingRow(
+                stringResource(R.string.settings_image_ocr_title),
+                stringResource(R.string.settings_image_ocr_summary),
+                settings.imageOcrEnabled,
+                vm::setImageOcrEnabled,
+            )
+        }
+    }
+    item("image_ocr_status") {
+        if (settings.imageOcrEnabled) {
+            val context = LocalContext.current
+            val coordinator = remember(context.applicationContext) { ThreadOcrCoordinator.get(context.applicationContext) }
+            val modelState by coordinator.modelState.collectAsStateWithLifecycle()
+            LaunchedEffect(coordinator, settings.imageOcrEnabled, settings.translationService) {
+                coordinator.setEnabled(settings.imageOcrEnabled)
+                coordinator.setTranslationService(settings.translationService)
+            }
+            val cs = MaterialTheme.colorScheme
+            Column(Modifier.fillMaxWidth()) {
+                when (modelState.status) {
+                    OcrModelStatus.DOWNLOADING -> Text(
+                        stringResource(R.string.settings_image_ocr_downloading, modelState.progressPercent),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                    OcrModelStatus.READY -> Text(
+                        stringResource(R.string.settings_image_ocr_ready),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                    OcrModelStatus.FAILED -> ClickableSettingRow(
+                        stringResource(R.string.settings_image_ocr_failed, modelState.message.orEmpty()),
+                        null,
+                        onClick = coordinator::retryModelDownload,
+                    )
+                    OcrModelStatus.IDLE -> Unit
+                }
+                SegmentedSettingBlock(
+                    stringResource(R.string.settings_translation_service_title),
+                    listOf(
+                        TranslationService.GOOGLE to stringResource(R.string.settings_translation_service_google),
+                        TranslationService.BAIDU to stringResource(R.string.settings_translation_service_baidu),
+                        TranslationService.MICROSOFT to stringResource(R.string.settings_translation_service_microsoft),
+                    ),
+                    settings.translationService,
+                    vm::setTranslationService,
+                )
+                Text(
+                    stringResource(R.string.settings_translation_service_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
         }
     }
 }
@@ -561,6 +633,8 @@ private fun LazyListScope.cacheClearRow(key: String, titleRes: Int, clearing: Bo
 private fun LazyListScope.aboutItems(
     appVersionName: String,
     updateState: UpdateState,
+    updateCheckEnabled: Boolean,
+    onSetUpdateCheckEnabled: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenReleasePage: () -> Unit,
     onOpenDocument: (AboutAssetDocument) -> Unit,
@@ -569,7 +643,15 @@ private fun LazyListScope.aboutItems(
     onShareLogs: () -> Unit,
 ) {
     item("version") { ClickableSettingRow(stringResource(R.string.settings_version_title), appVersionName, enabled = false, onClick = {}) }
-    item("check_update") {
+    item("update_check_enabled") {
+        SwitchSettingRow(
+            stringResource(R.string.update_check_enabled_title),
+            stringResource(R.string.update_check_enabled_summary),
+            updateCheckEnabled,
+            onSetUpdateCheckEnabled,
+        )
+    }
+    if (updateCheckEnabled) item("check_update") {
         val checking = updateState is UpdateState.Checking
         val availableVersion = when (updateState) {
             is UpdateState.Available -> updateState.manifest.versionName

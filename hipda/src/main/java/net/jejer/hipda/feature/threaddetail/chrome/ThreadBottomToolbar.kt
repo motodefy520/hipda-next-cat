@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -52,7 +52,6 @@ import net.jejer.hipda.feature.routing.ExternalLinkOpener
 import net.jejer.hipda.ui.designsystem.HiCappedFontScale
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
-import net.jejer.hipda.ui.designsystem.feedback.HiIconSwitch
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.glass.HiGlassRegion
 import net.jejer.hipda.ui.designsystem.glass.HiGlassState
@@ -140,7 +139,7 @@ fun shareExternalHttpUrl(
  * 帖子详情底部一整条液态玻璃工具条（点击当前楼层 `{N}楼` 原地展开 [InlinePageJumpBar] 呈现顶楼/最新回复/楼层或页码切换）：
  * - [suppressBottomGlass] 为 `true` 时整块卸载外层 `HiGlassRegion`（闭合 `B4-E4 ②`）；
  * - 正常态单个 `HiGlassRegion` + 单个 `HiGlassSurface`（1 个 `HiGlassMarker`、1 次 `drawBackdrop` pass），仅自身外层承载 `imePadding()`；
- * - 左区柔和内凹轻回复槽 + 当前楼层可点按钮 `{N}楼` + `收藏` + `更多`（顶部分组收纳 `只看楼主`）。
+ * - 左区柔和内凹轻回复槽 + 当前楼层可点按钮 `{N}楼` + `刷新`（缺口圆箭头图标，复用原「更多」菜单的刷新逻辑）+ `更多`（顶部分组收纳 `只看楼主`；原「刷新」项改为收藏）。
  */
 @Composable
 fun ThreadBottomToolbar(
@@ -198,7 +197,7 @@ fun ThreadBottomToolbar(
     val cs = MaterialTheme.colorScheme
     val darkTheme = HiTheme.state.darkTheme
     val replyLabel = stringResource(R.string.thread_detail_toolbar_reply)
-    val favoriteDesc = stringResource(if (isFavorited) R.string.thread_detail_toolbar_unfavorite else R.string.thread_detail_toolbar_favorite)
+    val refreshDesc = stringResource(R.string.common_action_refresh)
     val moreDesc = stringResource(R.string.thread_detail_toolbar_more)
     val floorLabel = stringResource(R.string.common_floor_badge, safeFloor)
     val capsuleDesc = stringResource(R.string.thread_detail_floor_capsule_description_jumpable, safeFloor)
@@ -375,21 +374,21 @@ fun ThreadBottomToolbar(
                                             )
                                         }
 
-                                        // 3. 收藏
-                                        val favInteraction = remember { MutableInteractionSource() }
+                                        // 3. 刷新（复用原「更多」菜单里的刷新逻辑）
+                                        val refreshInteraction = remember { MutableInteractionSource() }
                                         Box(
                                             modifier = Modifier
                                                 .size(ThreadBottomToolbarHeight)
-                                                .hiPressScale(favInteraction)
+                                                .hiPressScale(refreshInteraction)
                                                 .clip(HiShapeTokens.Full)
-                                                .clickable(favInteraction, LocalIndication.current, enabled = !isFullyHidden, role = Role.Button, onClick = onToggleFavorite),
+                                                .clickable(refreshInteraction, LocalIndication.current, enabled = !isFullyHidden, role = Role.Button, onClick = onRefreshClick),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            HiIconSwitch(
-                                                target = if (isFavorited) Icons.Rounded.Star else ToolbarVectorIcons.StarOutline,
-                                                contentDescription = favoriteDesc,
-                                                tint = if (isFavorited) cs.primary else cs.onSurface,
-                                                iconSize = 22.dp,
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = refreshDesc,
+                                                tint = cs.onSurface,
+                                                modifier = Modifier.size(22.dp),
                                             )
                                         }
 
@@ -410,9 +409,10 @@ fun ThreadBottomToolbar(
                                                 expanded = moreMenuExpanded,
                                                 isAuthorOnly = isAuthorOnly,
                                                 isAttention = isAttention,
+                                                isFavorited = isFavorited,
                                                 onDismiss = { moreMenuExpanded = false },
                                                 onToggleAuthorOnly = onToggleAuthorOnly,
-                                                onRefresh = onRefreshClick,
+                                                onToggleFavorite = onToggleFavorite,
                                                 onToggleAttention = onToggleAttention,
                                                 onCopyLink = onCopyLinkClick,
                                                 onOpenInBrowser = onOpenInBrowserClick,
@@ -435,9 +435,10 @@ private fun ThreadMoreDropdownMenu(
     expanded: Boolean,
     isAuthorOnly: Boolean,
     isAttention: Boolean,
+    isFavorited: Boolean,
     onDismiss: () -> Unit,
     onToggleAuthorOnly: () -> Unit,
-    onRefresh: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onToggleAttention: () -> Unit,
     onCopyLink: () -> Unit,
     onOpenInBrowser: () -> Unit,
@@ -451,7 +452,7 @@ private fun ThreadMoreDropdownMenu(
             onToggleAuthorOnly()
         }
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-        ThreadMoreMenuItem(stringResource(R.string.common_action_refresh)) { onDismiss(); onRefresh() }
+        ThreadMoreMenuItem(stringResource(if (isFavorited) R.string.thread_detail_toolbar_unfavorite else R.string.thread_detail_toolbar_favorite)) { onDismiss(); onToggleFavorite() }
         ThreadMoreMenuItem(stringResource(if (isAttention) R.string.thread_detail_more_unattention else R.string.thread_detail_more_attention)) { onDismiss(); onToggleAttention() }
         ThreadMoreMenuItem(stringResource(R.string.thread_detail_more_copy_link)) { onDismiss(); onCopyLink() }
         ThreadMoreMenuItem(stringResource(R.string.thread_detail_more_open_in_browser)) { onDismiss(); onOpenInBrowser() }
@@ -464,15 +465,3 @@ private fun ThreadMoreMenuItem(label: String, onClick: () -> Unit) {
     DropdownMenuItem(text = { Text(label, maxLines = 1) }, onClick = onClick, modifier = Modifier.heightIn(min = 48.dp))
 }
 
-private object ToolbarVectorIcons {
-    private val strokeBrush = SolidColor(Color.Black)
-
-    val StarOutline: ImageVector = ImageVector.Builder(
-        name = "ThreadToolbar.StarOutline", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
-    ).apply {
-        path(stroke = strokeBrush, strokeLineWidth = 1.9f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-            moveTo(12f, 3.2f); lineTo(14.7f, 8.7f); lineTo(20.8f, 9.6f); lineTo(16.4f, 13.9f); lineTo(17.4f, 20f)
-            lineTo(12f, 17.1f); lineTo(6.6f, 20f); lineTo(7.6f, 13.9f); lineTo(3.2f, 9.6f); lineTo(9.3f, 8.7f); close()
-        }
-    }.build()
-}

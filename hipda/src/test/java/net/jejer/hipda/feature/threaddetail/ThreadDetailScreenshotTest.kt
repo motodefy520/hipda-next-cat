@@ -169,7 +169,7 @@ class ThreadDetailScreenshotTest {
     fun thread_detail_w411_step10_scale13_light() = captureDetail(
         name = "thread_detail_w411_step10_scale13_light",
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         fontScale = 1.3f,
         startAuthorOnly = true,
     )
@@ -179,7 +179,7 @@ class ThreadDetailScreenshotTest {
     fun thread_detail_w340_step10_scale13_light() = captureDetail(
         name = "thread_detail_w340_step10_scale13_light",
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         fontScale = 1.3f,
         startAuthorOnly = true,
     )

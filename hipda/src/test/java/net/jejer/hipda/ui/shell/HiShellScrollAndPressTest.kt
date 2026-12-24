@@ -906,7 +906,7 @@ class HiShellScrollAndPressTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 1.3f)
     fun contentPadding_bottomPill_step10_fontScale130_lastItemAboveGrownPill() =
-        assertLargeFontLastItemAboveGrownPill(HiFontSizeStep.STEP_10)
+        assertLargeFontLastItemAboveGrownPill(HiFontSizeStep.STEP_12)
 
     private fun assertLargeFontLastItemAboveGrownPill(fontSizeStep: HiFontSizeStep) = withAnimatorDurationScale(1f) {
         var listState: LazyListState? = null

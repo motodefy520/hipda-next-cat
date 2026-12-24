@@ -522,7 +522,7 @@ class SettingsViewModelAndScreenTest {
     @Test
     fun fontSizeControls_stepButtonsAndSliderHitAllTenStepsIncludingFloatBoundaryAndRespectBounds() =
         withAnimatorDurationScale(0f) {
-            val expectedSpByStep = listOf(14, 15, 16, 17, 18, 20, 22, 24, 27, 30)
+            val expectedSpByStep = listOf(14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 27, 30)
             val repo = InMemorySettingsRepository(AppSettings(themeMode = ThemeMode.LIGHT))
             val vm = SettingsViewModel(repo, RecordingNotificationScheduler(), FakeCacheManager(), SettingsErrorLogStore { "" })
             var containerWidthDp by mutableStateOf(411.dp)
@@ -592,7 +592,7 @@ class SettingsViewModelAndScreenTest {
                 assertEquals("预览正文字号应同步到 $expectedLabel", expectedSp.sp, bodyLayouts.single().layoutInput.style.fontSize)
             }
 
-            // 2. 通过步进按钮先回退至最小档 0（14sp），验证边界禁用，再逐档升至最大档 9（30sp）
+            // 2. 通过步进按钮先回退至最小档 0（14sp），验证边界禁用，再逐档升至最大档 11（30sp）
             assertAtStep(2)
             decNode.performScrollTo().performClick()
             waitForIdle()
@@ -603,7 +603,7 @@ class SettingsViewModelAndScreenTest {
             decNode.performScrollTo().assertIsNotEnabled()
             incNode.performScrollTo().assertIsEnabled()
 
-            for (step in 1..9) {
+            for (step in 1..AppSettings.MAX_FONT_STEP) {
                 incNode.performScrollTo().performClick()
                 waitForIdle()
                 assertAtStep(step)
@@ -611,9 +611,9 @@ class SettingsViewModelAndScreenTest {
             incNode.performScrollTo().assertIsNotEnabled()
             decNode.performScrollTo().assertIsEnabled()
 
-            // 3. 通过 SetProgress 逐档命中全部 0..9 与浮点边界值（如 7.9999995f -> 8）
+            // 3. 通过 SetProgress 逐档命中全部 0..11 与浮点边界值（如 7.9999995f -> 8）
             onNode(sliderMatcher).performScrollTo()
-            for (step in 9 downTo 0) {
+            for (step in AppSettings.MAX_FONT_STEP downTo 0) {
                 onNode(sliderMatcher).performSemanticsAction(SemanticsActions.SetProgress) { it(step.toFloat()) }
                 waitForIdle()
                 assertAtStep(step)
@@ -636,7 +636,7 @@ class SettingsViewModelAndScreenTest {
                 assertEquals("SetProgress($rawProgress) 必须精确命中第 $expectedStep 档", expectedStep, repo.state.value.fontStep)
             }
             assertEquals(0, resolveFontStepFromSliderValue(-0.5f))
-            assertEquals(9, resolveFontStepFromSliderValue(9.5f))
+            assertEquals(11, resolveFontStepFromSliderValue(11.5f))
 
             // 4. 在真实滑块轨道上按步进刻度点击，覆盖 IEEE-754 轨道反算产生 < n 浮点值（如 7.9999995f）的宽度，防止 toInt() 截断错档
             val probeWidths = listOf(310.dp, 340.dp, 364.dp, 411.dp)
@@ -646,17 +646,17 @@ class SettingsViewModelAndScreenTest {
                 onNode(sliderMatcher).performScrollTo()
                 waitForIdle()
                 val edgeInsetPx = with(density) { 12.dp.toPx() }
-                for (targetStep in listOf(1, 2, 4, 8, 9, 0)) {
+                for (targetStep in listOf(1, 2, 4, 6, 8, 10, 11, 0)) {
                     onNode(sliderMatcher).performScrollTo()
                     waitForIdle()
                     onNode(sliderMatcher).performTouchInput {
                         val span = (width - edgeInsetPx * 2f).coerceAtLeast(1f)
-                        val x = edgeInsetPx + span * (targetStep / 9f)
+                        val x = edgeInsetPx + span * (targetStep / AppSettings.MAX_FONT_STEP.toFloat())
                         click(Offset(x, centerY))
                     }
                     waitForIdle()
                     assertEquals(
-                        "宽 $w 触摸滑块刻度 $targetStep/9 必须精确命中第 $targetStep 档（不得因 toInt() 截断错档）",
+                        "宽 $w 触摸滑块刻度 $targetStep/${AppSettings.MAX_FONT_STEP} 必须精确命中第 $targetStep 档（不得因 toInt() 截断错档）",
                         targetStep,
                         repo.state.value.fontStep,
                     )
@@ -666,7 +666,7 @@ class SettingsViewModelAndScreenTest {
 
     @Test
     @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
-    fun fontSizeControls_w340_step10_scale130_unclippedAndTouchTargetsAtLeast48dp() =
+    fun fontSizeControls_w340_step12_scale130_unclippedAndTouchTargetsAtLeast48dp() =
         withAnimatorDurationScale(0f) {
             val repo = InMemorySettingsRepository(AppSettings(themeMode = ThemeMode.LIGHT, fontStep = AppSettings.MAX_FONT_STEP))
             val vm = SettingsViewModel(repo, RecordingNotificationScheduler(), FakeCacheManager(), SettingsErrorLogStore { "" })

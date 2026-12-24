@@ -112,4 +112,23 @@ interface ThreadDetailRepository {
         maxChoices: Int? = null,
         priority: AccessPriority = AccessPriority.UserBlocking,
     ): PollVoteResult
+
+    /** Invalidates locally cached pages of [tid] after a write operation such as reply or vote. */
+    fun invalidatePageCache(tid: String) = Unit
+
+    /** Requests that the next page load bypasses the local cache (e.g. explicit user refresh). */
+    fun requestFreshPageLoad(tid: String) = Unit
+
+    /**
+     * Returns whether page 1 of [tid] already exists in the local page cache for the current
+     * account and forum server. Used by background warm-up to skip already cached threads.
+     */
+    suspend fun hasCachedFirstPage(tid: String): Boolean = false
+
+    /**
+     * Warms page 1 of [tid] into the local page cache using background-silent priority,
+     * without writing browse history. Returns true when the page is cached afterwards.
+     * Already cached threads are skipped without any network request.
+     */
+    suspend fun warmFirstPage(tid: String): Boolean = false
 }

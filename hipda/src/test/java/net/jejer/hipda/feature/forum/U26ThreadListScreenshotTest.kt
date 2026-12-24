@@ -152,7 +152,7 @@ class U26ThreadListScreenshotTest {
         lightBackground = HiLightBackground.STANDARD,
         zebra = true,
         selectedTid = null,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         fontScale = 1.3f,
     )
 

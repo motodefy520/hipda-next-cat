@@ -43,6 +43,11 @@ interface SettingsRepository {
     suspend fun setForumServer(server: String)
     suspend fun setImageCacheLimitMb(limitMb: Int)
 
+    // 更新
+    suspend fun setUpdateCheckEnabled(enabled: Boolean)
+    suspend fun setImageOcrEnabled(enabled: Boolean)
+    suspend fun setTranslationService(service: TranslationService)
+
     // 界面状态
     suspend fun setPaneSplitPortrait(split: PaneSplit)
     suspend fun setPaneSplitLandscape(split: PaneSplit)
@@ -50,4 +55,6 @@ interface SettingsRepository {
     suspend fun setPaneMiddleWidthLandscapeDp(widthDp: Int?)
     suspend fun setSidebarCollapsedPortrait(collapsed: Boolean)
     suspend fun setSidebarCollapsedLandscape(collapsed: Boolean)
+    suspend fun setThreePaneSidebarHidden(hidden: Boolean)
+    suspend fun setPaneAutoResizeAnimation(enabled: Boolean)
 }

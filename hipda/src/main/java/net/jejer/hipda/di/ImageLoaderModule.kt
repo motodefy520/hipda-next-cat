@@ -15,6 +15,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.File
 import javax.inject.Singleton
+import net.jejer.hipda.data.network.ImageHttpClient
 import net.jejer.hipda.data.settings.AppSettings
 import okhttp3.OkHttpClient
 
@@ -27,7 +28,7 @@ object ImageLoaderModule {
 
     @Provides
     @Singleton
-    fun provideImageLoader(@ApplicationContext context: Context, okHttpClient: OkHttpClient): ImageLoader =
+    fun provideImageLoader(@ApplicationContext context: Context, @ImageHttpClient okHttpClient: OkHttpClient): ImageLoader =
         ImageLoader.Builder(context)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { okHttpClient }))

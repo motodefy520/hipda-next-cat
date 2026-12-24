@@ -83,6 +83,7 @@ class QuickReplyViewModel internal constructor(
     private var sessionToken: Long = 0L
     private var lastSubmittedText: String? = null
     private var openedTarget: QuickReplyTarget? = null
+    private var skipDraftRestore = false
 
     init {
         viewModelScope.launch {
@@ -131,6 +132,12 @@ class QuickReplyViewModel internal constructor(
             )
         }
         val draftKey = safeReplyDraftKey(cleanTid) ?: return
+        val shouldRestoreDraft = !skipDraftRestore
+        skipDraftRestore = false
+        if (!shouldRestoreDraft) {
+            _uiState.update { cur -> if (cur.target.tid == cleanTid) cur.copy(hadPersistedDraft = false, showDraftRestoredBanner = false) else cur }
+            return
+        }
         openJob = viewModelScope.launch {
             draftMutationJob?.join()
             val draft = runCatching { postRepository.observeDraft(draftKey).first() }
@@ -162,6 +169,28 @@ class QuickReplyViewModel internal constructor(
             } else {
                 _uiState.update { cur -> if (cur.target.tid != cleanTid) cur else cur.copy(hadPersistedDraft = false, showDraftRestoredBanner = false) }
             }
+        }
+    }
+
+    /**
+     * 打开快速回复并直接注入外部草稿（Muse 分享回填）：跳过持久化草稿异步恢复，
+     * 避免旧草稿覆盖预填内容；只填草稿、不调用 [submit]，由用户检查修改后自行发送。
+     */
+    fun openWithDraft(
+        target: QuickReplyTarget,
+        draft: String,
+        resolveFloorInfo: ((pid: String) -> Pair<Int, String>?)? = null,
+    ) {
+        skipDraftRestore = true
+        open(target, resolveFloorInfo)
+        _uiState.update { cur ->
+            cur.copy(
+                text = draft,
+                textSyncVersion = cur.textSyncVersion + 1L,
+                hadPersistedDraft = false,
+                showDraftRestoredBanner = false,
+                inlineError = null,
+            )
         }
     }
 

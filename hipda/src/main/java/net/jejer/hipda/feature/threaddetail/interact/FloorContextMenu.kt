@@ -87,6 +87,8 @@ fun FloorContextMenuOverlay(
     modifier: Modifier = Modifier,
     onSelectText: (PostFloor) -> Unit = {},
     onShare: (PostFloor) -> Unit = {},
+    onReadAloud: (PostFloor) -> Unit = {},
+    onSendToMuse: (PostFloor) -> Unit = {},
     onEdit: (PostFloor) -> Unit = {},
     onDelete: (PostFloor) -> Unit = {},
 ) {
@@ -149,6 +151,8 @@ fun FloorContextMenuOverlay(
                     FloorMenuActionRow(stringResource(R.string.thread_detail_menu_copy)) { onDismiss(); onCopy(activeFloor) }
                     FloorMenuActionRow(stringResource(R.string.thread_detail_menu_select_text)) { onDismiss(); onSelectText(activeFloor) }
                     FloorMenuActionRow(stringResource(R.string.thread_detail_menu_share)) { onDismiss(); onShare(activeFloor) }
+                    FloorMenuActionRow(stringResource(R.string.thread_detail_menu_read_aloud)) { onDismiss(); onReadAloud(activeFloor) }
+                    FloorMenuActionRow(stringResource(R.string.thread_detail_menu_send_to_muse)) { onDismiss(); onSendToMuse(activeFloor) }
                     if (isOwnFloor) {
                         HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.5f))
                         FloorMenuActionRow(stringResource(R.string.thread_detail_menu_edit)) { onDismiss(); onEdit(activeFloor) }

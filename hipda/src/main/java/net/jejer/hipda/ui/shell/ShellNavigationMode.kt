@@ -96,6 +96,10 @@ data class ShellPaneLayout(
     val isSidebar: Boolean
         get() = navigationMode.isSidebar
 
+    /** 三栏模式下第一栏隐藏（第二栏仍为列表栏、第三栏仍为详情栏，不重新编号）。 */
+    val isSidebarHidden: Boolean
+        get() = isThreePane && sidebarWidthDp == 0
+
     val isThreePane: Boolean
         get() = layoutMode.isThreePane
 
@@ -271,6 +275,7 @@ fun calculateShellPaneLayout(
     hingeBoundsDp: ShellHingeBoundsDp? = null,
     leftCollapsedPref: Boolean = false,
     hasDetailContent: Boolean = false,
+    hideSidebarInThreePane: Boolean = false,
 ): ShellPaneLayout {
     val w = widthDp.roundToInt().coerceAtLeast(0)
 
@@ -371,14 +376,14 @@ fun calculateShellPaneLayout(
 
     // 5. 紧凑三栏（680–839dp）与 6. 完整三栏（≥ 840dp）
     val isExpandedBand = widthDp >= SHELL_SIDEBAR_EXPANDED_WIDTH_BREAKPOINT_DP
-    val isSidebarExpanded = isExpandedBand && !leftCollapsedPref
-    val left = if (isSidebarExpanded) {
-        (0.20f * w).roundToInt().coerceIn(
+    val isSidebarExpanded = isExpandedBand && !leftCollapsedPref && !hideSidebarInThreePane
+    val left = when {
+        hideSidebarInThreePane -> 0
+        isSidebarExpanded -> (0.20f * w).roundToInt().coerceIn(
             SHELL_SIDEBAR_EXPANDED_MIN_WIDTH_DP,
             SHELL_SIDEBAR_EXPANDED_MAX_WIDTH_DP,
         )
-    } else {
-        SHELL_SIDEBAR_COLLAPSED_WIDTH_DP
+        else -> SHELL_SIDEBAR_COLLAPSED_WIDTH_DP
     }
     val remaining = (w - left).coerceAtLeast(0)
     val middle = (0.40f * remaining).roundToInt().coerceIn(
@@ -413,7 +418,8 @@ fun calculateShellPaneLayout(
         windowWidthDp = w,
         sidebarWidthDp = left,
         isSidebarExpanded = isSidebarExpanded,
-        canToggleSidebarPermanent = isExpandedBand,
+        // 第一栏隐藏时关闭常驻切换，使模态抽屉与边缘右滑成为打开入口
+        canToggleSidebarPermanent = isExpandedBand && !hideSidebarInThreePane,
         middlePaneWidthDp = middle,
         rightPaneWidthDp = right,
         middlePaneSnapPointsDp = snapPoints,

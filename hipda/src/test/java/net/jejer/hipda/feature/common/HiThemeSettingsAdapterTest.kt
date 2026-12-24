@@ -96,11 +96,13 @@ class HiThemeSettingsAdapterTest {
             HiFontSizeStep.STEP_8,
             HiFontSizeStep.STEP_9,
             HiFontSizeStep.STEP_10,
+            HiFontSizeStep.STEP_11,
+            HiFontSizeStep.STEP_12,
         )
         expected.forEachIndexed { index, step ->
             assertEquals("fontStep=$index 应映射到 $step", step, HiThemeSettingsAdapter.resolveFontSizeStep(index))
         }
-        assertEquals(HiFontSizeStep.STEP_10, HiThemeSettingsAdapter.resolveFontSizeStep(10))
-        assertEquals(HiFontSizeStep.STEP_10, HiThemeSettingsAdapter.resolveFontSizeStep(99))
+        assertEquals(HiFontSizeStep.STEP_12, HiThemeSettingsAdapter.resolveFontSizeStep(12))
+        assertEquals(HiFontSizeStep.STEP_12, HiThemeSettingsAdapter.resolveFontSizeStep(99))
     }
 }

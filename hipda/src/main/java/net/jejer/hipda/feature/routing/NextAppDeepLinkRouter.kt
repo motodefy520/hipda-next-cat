@@ -7,6 +7,7 @@ import net.jejer.hipda.data.search.ResolvedForumLink
 import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.feature.common.AppIntentConstants
 import net.jejer.hipda.feature.common.SafeLinkPolicy
+import net.jejer.hipda.feature.threaddetail.muse.parseMuseSharedDraft
 
 /**
  * 统一外部 Intent / 桌面快捷方式 / 系统通知点击解析目标（不可变值模型）。
@@ -38,6 +39,18 @@ sealed interface DeepLinkTarget {
     @Immutable
     data class User(val uid: String) : DeepLinkTarget
 
+    /** Muse 分享回传的拟回复草稿：按隐藏标记解析；标记丢失但有明确 TID 时降级提取。 */
+    @Immutable
+    data class MuseDraft(val tid: String, val draft: String, val strictMarker: Boolean = true) : DeepLinkTarget
+
+    /** 收到系统分享但无法识别原帖编号/草稿：携带原文与最近导出目标，由宿主弹窗让用户确认回填或查看内容。 */
+    @Immutable
+    data class MuseShareUnrecognized(
+        val rawText: String = "",
+        val lastExportTid: String? = null,
+        val lastExportTitle: String = "",
+    ) : DeepLinkTarget
+
     /** 合法 `http`/`https` 外部链接但无法映射为已知站内目标：由宿主给出明确反馈而非静默丢弃。 */
     @Immutable
     data class UnsupportedUrl(val url: String) : DeepLinkTarget
@@ -64,6 +77,19 @@ fun parseIncomingIntent(
         AppIntentConstants.INTENT_SMS -> DeepLinkTarget.Sms
         AppIntentConstants.INTENT_FAVORITE -> DeepLinkTarget.Favorites
         AppIntentConstants.INTENT_NOTIFICATION -> parseNotificationIntent(intent)
+        AppIntentConstants.INTENT_MUSE_SHARE, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+            val sharedText = extractSharedText(intent)
+            val parsed = parseMuseSharedDraft(sharedText)
+            if (parsed != null) {
+                DeepLinkTarget.MuseDraft(parsed.tid, parsed.draft, parsed.strictMarker)
+            } else {
+                DeepLinkTarget.MuseShareUnrecognized(
+                    rawText = sharedText.orEmpty(),
+                    lastExportTid = parsePositiveNumericId(intent.getStringExtra(AppIntentConstants.EXTRA_MUSE_LAST_TID)),
+                    lastExportTitle = intent.getStringExtra(AppIntentConstants.EXTRA_MUSE_LAST_TITLE).orEmpty(),
+                )
+            }
+        }
         Intent.ACTION_VIEW -> {
             val rawUrl = intent.dataString ?: intent.getStringExtra(EXTRA_DEEP_LINK_URL)
             parseDeepLinkUrl(rawUrl, forumServer)
@@ -89,6 +115,21 @@ fun parseDeepLinkUrl(
         is ResolvedForumLink.User -> DeepLinkTarget.User(resolved.uid)
         null -> DeepLinkTarget.UnsupportedUrl(safeUrl)
     }
+}
+
+private fun extractSharedText(intent: Intent): String? {
+    fun read(key: String): String? {
+        val raw = runCatching { intent.extras?.get(key) }.getOrNull()
+        return when (raw) {
+            is CharSequence -> raw.toString().takeIf { it.isNotBlank() }
+            is Iterable<*> -> raw
+                .mapNotNull { (it as? CharSequence)?.toString()?.takeIf(String::isNotBlank) }
+                .joinToString("\n")
+                .takeIf { it.isNotBlank() }
+            else -> null
+        }
+    }
+    return read(AppIntentConstants.EXTRA_MUSE_SHARE_TEXT) ?: read(Intent.EXTRA_TEXT)
 }
 
 private fun parseNotificationIntent(intent: Intent): DeepLinkTarget? {

@@ -30,6 +30,11 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 605
         versionName = "0.6.5"
+        ndk {
+            // ONNX Runtime ships ~76 MB of uncompressed native libs across 4 ABIs;
+            // ARM-only keeps the signed APK installable on all Android phones at ~36 MB.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     compileOptions {
@@ -42,8 +47,18 @@ android {
         compose = true
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = file("../signing/hipda-next-release.jks")
+            storePassword = "hipda2026"
+            keyAlias = "hipda-next"
+            keyPassword = "hipda2026"
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -205,6 +220,9 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.telephoto.zoomable.image.coil3)
     implementation(libs.androidx.exifinterface)
+
+    // On-device OCR (ONNX Runtime engine bundled; models downloaded on demand)
+    implementation(libs.onnxruntime.android)
 
     // Storage & Crypto
     implementation(libs.androidx.room.runtime)

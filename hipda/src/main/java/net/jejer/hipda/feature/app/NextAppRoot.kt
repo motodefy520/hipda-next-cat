@@ -99,9 +99,14 @@ import net.jejer.hipda.feature.routing.requiresLegacyDownloadPermission
 import net.jejer.hipda.feature.settings.AboutAssetDocument
 import net.jejer.hipda.feature.settings.AboutAssetDocumentDialog
 import net.jejer.hipda.feature.threaddetail.ThreadDetailPane
+import net.jejer.hipda.data.threaddetail.ThreadWarmCacheController
+import net.jejer.hipda.data.threaddetail.WarmCacheCandidate
 import net.jejer.hipda.feature.update.UpdateDialogHost
 import net.jejer.hipda.feature.threaddetail.chrome.ThreadBottomToolbarBottomGap
 import net.jejer.hipda.feature.threaddetail.chrome.ThreadBottomToolbarHeight
+import net.jejer.hipda.feature.threaddetail.muse.LocalMuseDraftBridge
+import net.jejer.hipda.feature.threaddetail.muse.MuseDraftBridge
+import net.jejer.hipda.feature.threaddetail.muse.MuseSharePromptDialog
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.SyncHiEdgeToEdge
 import net.jejer.hipda.ui.designsystem.hiTopSafeBar
@@ -138,6 +143,7 @@ fun NextAppRoot(
     fullEditorViewModel: FullEditorViewModel? = null,
     fullEditorRequestBus: FullEditorRequestBus? = null,
     emojiPanelSlot: (@Composable (QuickReplyEmojiPanelHost) -> Unit)? = null,
+    threadWarmCacheController: ThreadWarmCacheController? = null,
 ) {
     // 同步读取 StateFlow 当前值；冷流（如 DataStore 进程重启首帧读盘）在首个真实值到达前不渲染默认分栏，杜绝首帧回跳闪烁（R-E3 B3）
     val initialSettings = remember(settingsFlow) { (settingsFlow as? StateFlow<AppSettings>)?.value }
@@ -145,12 +151,14 @@ fun NextAppRoot(
     val account by currentAccountFlow.collectAsStateWithLifecycle()
     val smsUnread by smsUnreadCountFlow.collectAsStateWithLifecycle()
     val notifyUnread by notifyUnreadCountFlow.collectAsStateWithLifecycle()
+    val forumUiState by forumViewModel.uiState.collectAsStateWithLifecycle()
 
     var savedAppState by rememberSaveable(stateSaver = NextAppStateSaver) { mutableStateOf(hostViewModel.state.value) }
     remember(hostViewModel) { hostViewModel.restoreSavedStateIfFresh(savedAppState); true }
     val appState by hostViewModel.state.collectAsStateWithLifecycle()
     val searchFocusRequest by hostViewModel.pendingSearchFocusRequest.collectAsStateWithLifecycle()
     val showReleaseNotesPrompt by hostViewModel.showReleaseNotesPrompt.collectAsStateWithLifecycle()
+    val museSharePrompt by hostViewModel.museSharePrompt.collectAsStateWithLifecycle()
     SideEffect {
         if (savedAppState != appState) savedAppState = appState
         hostViewModel.syncAccountUid(account?.uid)
@@ -169,6 +177,34 @@ fun NextAppRoot(
     }
 
     LaunchedEffect(settings.followedForums) { hostViewModel.syncDefaultForum(settings.followedForums) }
+    LaunchedEffect(settings.updateCheckEnabled) {
+        if (!settings.updateCheckEnabled) hostViewModel.updateController?.cancel()
+    }
+
+    // 帖子正文后台预热：启动缓存当前列表前 20 个非置顶帖，阅读时缓存后续 10 个；已缓存跳过
+    val warmCandidates = remember(forumUiState.items) {
+        forumUiState.items.map { WarmCacheCandidate(it.tid, it.summary.isSticky) }
+    }
+    val warmAccountKey = account?.uid ?: "guest"
+    var initialWarmAccountKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(threadWarmCacheController, warmAccountKey) {
+        if (initialWarmAccountKey != null && initialWarmAccountKey != warmAccountKey) {
+            threadWarmCacheController?.reset()
+            initialWarmAccountKey = null
+        }
+    }
+    LaunchedEffect(threadWarmCacheController, warmCandidates, warmAccountKey) {
+        val controller = threadWarmCacheController ?: return@LaunchedEffect
+        if (warmCandidates.isEmpty() || initialWarmAccountKey == warmAccountKey) return@LaunchedEffect
+        initialWarmAccountKey = warmAccountKey
+        controller.warmInitial(warmCandidates)
+    }
+    LaunchedEffect(threadWarmCacheController, warmCandidates, appState.selectedThread?.navSeq, appState.selectedThread?.tid) {
+        val controller = threadWarmCacheController ?: return@LaunchedEffect
+        val selected = appState.selectedThread ?: return@LaunchedEffect
+        if (warmCandidates.isEmpty()) return@LaunchedEffect
+        controller.warmFollowing(warmCandidates, selected.tid)
+    }
 
     val pendingIntents by hostViewModel.pendingIntents.collectAsStateWithLifecycle()
     LaunchedEffect(pendingIntents, settings.forumServer) {
@@ -295,6 +331,13 @@ fun NextAppRoot(
                         target = PaneSnackbarTarget.ContentArea,
                     )
                 }
+                DeepLinkFeedbackEvent.MuseShareUnrecognized -> {
+                    snackbarController.show(
+                        message = resources.getString(R.string.thread_detail_muse_share_unrecognized),
+                        target = PaneSnackbarTarget.ContentArea,
+                        duration = SnackbarDuration.Long,
+                    )
+                }
             }
         }
     }
@@ -330,6 +373,7 @@ fun NextAppRoot(
     val currentPaneLayout = currentShellPaneLayout(
         leftCollapsedPref = sidebarCollapsedPref,
         hasDetailContent = appState.hasDetailContent,
+        hideSidebarInThreePane = settings.threePaneSidebarHidden,
     )
     var latestMiddleWidthDp by remember {
         mutableStateOf(
@@ -441,6 +485,7 @@ fun NextAppRoot(
                     isSecondaryPage = isShellSecondaryPage,
                     hasOtherOverlay = hasShellOtherOverlay,
                     messagesUnreadCount = sidebarState.totalUnreadCount,
+                    hideSidebarInThreePane = settings.threePaneSidebarHidden,
                     managesGlassSource = { true },
                 ) { destination, contentPadding ->
                     if (destination == appState.selectedDestination) {
@@ -448,6 +493,12 @@ fun NextAppRoot(
                             latestBottomPaddingDp = contentPadding.calculateBottomPadding()
                         }
                     }
+                    CompositionLocalProvider(
+                        LocalMuseDraftBridge provides MuseDraftBridge(
+                            incomingDraft = hostViewModel.pendingMuseDraft,
+                            consume = hostViewModel::consumeMuseDraft,
+                        ),
+                    ) {
                     MultiPaneReadingContainer(
                         paneLayout = paneLayout,
                         appState = appState,
@@ -465,6 +516,8 @@ fun NextAppRoot(
                         shellGlassState = shellGlassState,
                         onMiddlePaneWidthChanged = { latestMiddleWidthDp = it },
                         suppressDetailBottomGlass = editorHost.isInRightPane,
+                        autoFocusMiddlePane = true,
+                        middlePaneAnimationEnabled = settings.paneAutoResizeAnimation,
                         swipeBackEnabled = settings.swipeBackEnabled,
                         hasSwipeBackOverlay = isImageViewerOpen || editorHost.isVisible || isModalSidebarOpen ||
                             (appState.visibleThread?.tid?.let { detailInlineOverlayTids[it] } == true),
@@ -514,13 +567,15 @@ fun NextAppRoot(
                                 quickReplyAlignment = currentQuickReplyAlignment.value,
                                 onInlineOverlayStateChanged = onDetailInlineOverlayChanged,
                                 onToolbarClearanceProviderChanged = onDetailToolbarClearanceProviderChanged,
+                                imageOcrEnabled = settings.imageOcrEnabled,
+                                translationService = settings.translationService,
                             )
                         },
                         secondaryListContent = { entry, showBack, onBack, padding, listState ->
                             when {
                                 (entry == ShellSidebarEntry.Sms || entry == ShellSidebarEntry.Notify) && messagesPaneRenderer != null ->
                                     messagesPaneRenderer.ListContent(
-                                        entry, paneLayout.isSidebar, showBack, onBack, appState.selectedSmsConversation?.uid,
+                                        entry, paneLayout.isSidebar && !paneLayout.isSidebarHidden, showBack, onBack, appState.selectedSmsConversation?.uid,
                                         hostViewModel::selectSidebarEntry, hostViewModel::openSmsConversation,
                                         hostViewModel::openThread, hostViewModel::pushUserProfile, openLogin, padding, listState,
                                     )
@@ -533,7 +588,7 @@ fun NextAppRoot(
                                     )
                                 entry.isMineGroupChild && searchMinePaneRenderer != null ->
                                     searchMinePaneRenderer.MineSubPageContent(
-                                        entry, paneLayout.isSidebar, showBack, onBack,
+                                        entry, paneLayout.isSidebar && !paneLayout.isSidebarHidden, showBack, onBack,
                                         hostViewModel::selectSidebarEntry, hostViewModel::openThread, openLogin, padding, listState,
                                     )
                                 entry == ShellSidebarEntry.Settings && settingsProfilePaneRenderer != null ->
@@ -595,6 +650,7 @@ fun NextAppRoot(
                             }
                         },
                     )
+                    }
                 }
                 }
 
@@ -637,6 +693,14 @@ fun NextAppRoot(
                             externalLinkOpener = resolvedExternalLinkOpener,
                         )
                     }
+                }
+
+                museSharePrompt?.let { prompt ->
+                    MuseSharePromptDialog(
+                        prompt = prompt,
+                        onConfirm = hostViewModel::confirmMuseShareFallback,
+                        onDismiss = hostViewModel::dismissMuseSharePrompt,
+                    )
                 }
 
                 val bottomPillVisible = !currentPaneLayout.isSidebar && !appState.isFullScreenReading &&

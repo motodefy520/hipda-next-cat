@@ -265,7 +265,7 @@ class HiShellScreenshotTest {
     fun shell_w411_h891_step10_font130_light() = captureShell(
         name = "shell_w411_h891_step10_font130_light",
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         expectedModeTag = HiShellTestTags.BottomPill,
         expectedGlassCount = 1,
         expectedOuterFontScale = 1.3f,
@@ -277,7 +277,7 @@ class HiShellScreenshotTest {
     fun shell_w840_h900_step10_font130_light() = captureShell(
         name = "shell_w840_h900_step10_font130_light",
         themeMode = HiThemeMode.LIGHT,
-        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontSizeStep = HiFontSizeStep.STEP_12,
         expectedModeTag = HiShellTestTags.NavigationSidebar,
         expectedGlassCount = 0,
         expectedOuterFontScale = 1.3f,

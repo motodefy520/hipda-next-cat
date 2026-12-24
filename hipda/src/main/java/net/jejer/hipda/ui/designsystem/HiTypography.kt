@@ -17,7 +17,7 @@ const val HI_CHROME_MAX_FONT_SCALE: Float = 1.25f
 /** 帖子列表标题行高倍率。 */
 const val HI_LIST_TITLE_LINE_HEIGHT_MULTIPLIER: Float = 1.4f
 
-/** 正文与列表标题的 10 档字号（14–30sp，默认第 3 档 16sp，兼容原 0..4 档并满足适老化 30sp 上限）。 */
+/** 正文与列表标题的 12 档字号（14–30sp，默认第 3 档 16sp，新增 19sp/21sp 细档并满足适老化 30sp 上限）。 */
 enum class HiFontSizeStep(
     val level: Int,
     val baseSp: Float,
@@ -27,11 +27,13 @@ enum class HiFontSizeStep(
     STEP_3(level = 3, baseSp = 16f),
     STEP_4(level = 4, baseSp = 17f),
     STEP_5(level = 5, baseSp = 18f),
-    STEP_6(level = 6, baseSp = 20f),
-    STEP_7(level = 7, baseSp = 22f),
-    STEP_8(level = 8, baseSp = 24f),
-    STEP_9(level = 9, baseSp = 27f),
-    STEP_10(level = 10, baseSp = 30f);
+    STEP_6(level = 6, baseSp = 19f),
+    STEP_7(level = 7, baseSp = 20f),
+    STEP_8(level = 8, baseSp = 21f),
+    STEP_9(level = 9, baseSp = 22f),
+    STEP_10(level = 10, baseSp = 24f),
+    STEP_11(level = 11, baseSp = 27f),
+    STEP_12(level = 12, baseSp = 30f);
 
     val deltaSp: Float
         get() = baseSp - DEFAULT.baseSp

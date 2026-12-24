@@ -137,7 +137,7 @@ class FontSize30SpLayoutTest {
         )
         setContent {
             CompositionLocalProvider(LocalHiImageLoader provides OfflineTestImageLoader) {
-                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_10) {
+                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_12) {
                     Column(Modifier.fillMaxWidth()) {
                         ThreadListRow(
                             item = item,
@@ -214,7 +214,7 @@ class FontSize30SpLayoutTest {
         )
         setContent {
             CompositionLocalProvider(LocalHiImageLoader provides OfflineTestImageLoader) {
-                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_10) {
+                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_12) {
                     val listState = rememberLazyListState()
                     PostFloorCard(
                         item = ThreadDetailFloorItem(floor = floor, isAuthorBlocked = false),
@@ -274,7 +274,7 @@ class FontSize30SpLayoutTest {
             targetPid = "53529001",
         )
         setContent {
-            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_10) {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_12) {
                 Box(Modifier.fillMaxWidth().padding(16.dp)) {
                     QuoteBlock(quote = longQuote, onJumpToFloor = { _, _ -> }, modifier = Modifier.testTag("quote_card"))
                 }
@@ -344,7 +344,7 @@ class FontSize30SpLayoutTest {
 
         setContent {
             CompositionLocalProvider(LocalHiImageLoader provides failingLoader) {
-                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_10) {
+                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_12) {
                     val listState = rememberLazyListState()
                     androidx.compose.foundation.lazy.LazyColumn(
                         state = listState,
@@ -468,7 +468,7 @@ class FontSize30SpLayoutTest {
         vm.open(FullEditorRequest.NewThread(initialFid = 2))
 
         setContent {
-            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_10) {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_12) {
                 FullEditorScreen(viewModel = vm, onOpenLogin = {})
             }
         }
@@ -547,7 +547,7 @@ class FontSize30SpLayoutTest {
         }
         setContent {
             CompositionLocalProvider(LocalHiImageLoader provides failingLoader) {
-                HiTheme(themeMode = HiThemeMode.DARK, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_10) {
+                HiTheme(themeMode = HiThemeMode.DARK, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_12) {
                     Box(Modifier.fillMaxSize().background(ImageViewerPalette.ScrimColor)) {
                         ImageViewerPage(
                             pageIndex = 0,
@@ -672,7 +672,7 @@ class FontSize30SpLayoutTest {
 
         setContent {
             hostView = LocalView.current
-            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_10) {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_12) {
                 ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
                     val gs = rememberHiGlassState()
                     Box(Modifier.fillMaxSize()) {
@@ -779,7 +779,7 @@ class FontSize30SpLayoutTest {
 
         setContent {
             CompositionLocalProvider(LocalHiImageLoader provides OfflineTestImageLoader) {
-                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_10) {
+                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_12) {
                     when (screen) {
                         0 -> AccountManagementContent(
                             uiState = AccountManagementUiState(currentAccount = sampleAccounts.first(), savedAccounts = sampleAccounts),
@@ -958,7 +958,7 @@ class FontSize30SpLayoutTest {
             assertContainedIn("$tag 标题", titleNode.boundsInRoot, barBounds)
         }
         val floorCapsule = onNodeWithContentDescription("第 128 楼，点按展开楼层跳转").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val favAction = onNodeWithContentDescription("收藏").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val favAction = onNodeWithContentDescription("刷新").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val moreAction = onNode(hasContentDescription("更多") and hasAnyAncestor(hasTestTag("bottom_toolbar_host"))).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("底栏楼层入口高 >= 48dp", with(density) { floorCapsule.height.toDp() } >= 48.dp)
         assertNoHorizontalOverlap("楼层入口", floorCapsule, "收藏按钮", favAction)
@@ -970,7 +970,7 @@ class FontSize30SpLayoutTest {
     fun navigationSidebar_w840_step10_scale130_accountRowAndEntriesUnclipped() = withAnimatorDurationScale(0f) {
         setContent {
             CompositionLocalProvider(LocalHiImageLoader provides OfflineTestImageLoader) {
-                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_10) {
+                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = HiFontSizeStep.STEP_12) {
                     HiAdaptiveShell(
                         selected = ShellDestination.Forum,
                         onSelect = {},
@@ -1043,7 +1043,7 @@ class FontSize30SpLayoutTest {
                 HiTheme(
                     themeMode = HiThemeMode.LIGHT,
                     seed = HiColorPresets.Brand.toSeed(),
-                    fontSizeStep = HiFontSizeStep.STEP_10,
+                    fontSizeStep = HiFontSizeStep.STEP_12,
                 ) {
                     if (!showSettings) {
                         HiAdaptiveShell(

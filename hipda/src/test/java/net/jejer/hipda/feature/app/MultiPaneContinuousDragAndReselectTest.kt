@@ -1046,7 +1046,7 @@ class MultiPaneContinuousDragAndReselectTest {
     @Config(qualifiers = "w749dp-h559dp-xhdpi")
     fun crossCardU23_220dpMiddlePane_30spStep10_fontScale1_3_metaRowDoesNotOverlapAndAuthorVisible() {
         val harness = MultiPaneTestHarness(
-            initialSettings = AppSettings(fontStep = 9, paneMiddleWidthLandscapeDp = 220),
+            initialSettings = AppSettings(fontStep = 11, paneMiddleWidthLandscapeDp = 220),
             richSampleContent = true,
         )
         harness.hostViewModel.openThread(
@@ -1120,7 +1120,7 @@ class MultiPaneContinuousDragAndReselectTest {
         composeRule.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
-                HiTheme(fontSizeStep = HiFontSizeStep.STEP_10) {
+                HiTheme(fontSizeStep = HiFontSizeStep.STEP_12) {
                     Box(Modifier.size(width = widthDp.value, height = 240.dp)) {
                         ThreadListRow(
                             item = stressItem,

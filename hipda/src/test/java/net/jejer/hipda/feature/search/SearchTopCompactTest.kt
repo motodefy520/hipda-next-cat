@@ -169,7 +169,7 @@ class SearchTopCompactTest {
             val defaultVisualPx = defaultSpan.last - defaultSpan.first + 1
 
             // 切至第 10 档 30sp：搜索框外高与视觉高均与默认完全相同，占位字仍为 15sp / 20sp
-            fontStep = HiFontSizeStep.STEP_10
+            fontStep = HiFontSizeStep.STEP_12
             waitForIdle()
 
             val step10Node = onNode(editableFieldMatcher).fetchSemanticsNode()
@@ -308,7 +308,7 @@ class SearchTopCompactTest {
                 HiTheme(
                     themeMode = HiThemeMode.LIGHT,
                     seed = HiColorPresets.Brand.toSeed(),
-                    fontSizeStep = HiFontSizeStep.STEP_10,
+                    fontSizeStep = HiFontSizeStep.STEP_12,
                 ) {
                     val cs = MaterialTheme.colorScheme
                     surfaceArgb = cs.surface.toArgb()

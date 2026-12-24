@@ -1744,6 +1744,7 @@ class ThreadDetailRepositoryTest {
             browseHistoryDao = browseHistoryDao,
             readingPositionDao = readingPositionDao,
             notifyRepository = FakeNotifyRepository(),
+            pageHtmlCache = null,
         )
 
         // Multi-choice with cross-digit IDs ("10", "2", "10") locks lexicographical sort ("10" < "2")

@@ -95,6 +95,8 @@ sealed interface ThreadDetailLoadResult {
         val threadAuthorId: String? = null,
         val forumName: String? = null,
         val targetPostId: String? = null,
+        val fromCache: Boolean = false,
+        val offlineFallback: Boolean = false,
     ) : ThreadDetailLoadResult {
         val tid: String? get() = page.tid
         val fid: Int get() = page.fid

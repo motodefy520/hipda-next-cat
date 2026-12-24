@@ -51,7 +51,7 @@ object HiThemeSettingsAdapter {
         return HiColorPresets.findById(trimmed)?.toSeed() ?: HiColorPresets.Brand.toSeed()
     }
 
-    /** `AppSettings.fontStep` 为 0..9（默认 2），映射至 `HiFontSizeStep.level` 1..10（默认 STEP_3）。 */
+    /** `AppSettings.fontStep` 为 0..11（默认 2），映射至 `HiFontSizeStep.level` 1..12（默认 STEP_3）。 */
     fun resolveFontSizeStep(fontStep: Int): HiFontSizeStep =
         HiFontSizeStep.fromLevel(fontStep.coerceIn(AppSettings.MIN_FONT_STEP, AppSettings.MAX_FONT_STEP) + 1)
 }

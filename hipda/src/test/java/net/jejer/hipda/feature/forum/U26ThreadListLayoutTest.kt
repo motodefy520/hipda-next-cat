@@ -841,7 +841,7 @@ class U26ThreadListLayoutTest {
                     LocalDensity provides Density(base.density, fontScale = 1.3f),
                     LocalHiImageLoader provides OfflineTestImageLoader,
                 ) {
-                    HiTheme(themeMode = HiThemeMode.LIGHT, threadListLayout = HiThreadListLayout.AVATAR, fontSizeStep = HiFontSizeStep.STEP_10, seed = HiColorPresets.Brand.toSeed()) {
+                    HiTheme(themeMode = HiThemeMode.LIGHT, threadListLayout = HiThreadListLayout.AVATAR, fontSizeStep = HiFontSizeStep.STEP_12, seed = HiColorPresets.Brand.toSeed()) {
                         Box(Modifier.width(340.dp).testTag("row_30sp")) {
                             ThreadListRow(oneLine, rowIndex = 0, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
                         }
@@ -858,7 +858,7 @@ class U26ThreadListLayoutTest {
             assertEquals("30sp+1.3x 下头像宽仍须为 36dp", 36f, avatarBounds.width / d, 0.5f)
             assertEquals("30sp+1.3x 下头像高仍须为 36dp", 36f, avatarBounds.height / d, 0.5f)
             val expectedOffsetDp = with(Density(d, fontScale = 1.3f)) {
-                resolveLargeAvatarTopOffset(hiTypographyTokens(HiFontSizeStep.STEP_10).threadTitle.lineHeight.toDp()).value
+                resolveLargeAvatarTopOffset(hiTypographyTokens(HiFontSizeStep.STEP_12).threadTitle.lineHeight.toDp()).value
             }
             assertEquals(
                 "30sp+1.3x 下头像顶部应按 ((首行行高 - 36dp) * 0.5).coerceIn(2dp, 8dp) 对齐首行重心",
@@ -997,7 +997,7 @@ class U26ThreadListLayoutTest {
                     LocalDensity provides Density(base.density, fontScale = 1.3f),
                     LocalHiImageLoader provides OfflineTestImageLoader,
                 ) {
-                    HiTheme(themeMode = HiThemeMode.LIGHT, threadListLayout = HiThreadListLayout.AVATAR, fontSizeStep = HiFontSizeStep.STEP_10, seed = HiColorPresets.Brand.toSeed()) {
+                    HiTheme(themeMode = HiThemeMode.LIGHT, threadListLayout = HiThreadListLayout.AVATAR, fontSizeStep = HiFontSizeStep.STEP_12, seed = HiColorPresets.Brand.toSeed()) {
                         Column(Modifier.width(160.dp)) {
                             Box(Modifier.width(160.dp).testTag("stress_forum")) {
                                 ThreadListRow(forumItem, rowIndex = 0, selected = false, compactLayout = true, onClick = {}, referenceDate = refDate)

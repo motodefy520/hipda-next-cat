@@ -54,6 +54,17 @@ enum class PaneSplit {
 }
 
 /**
+ * Preferred primary online translation service for OCR text.
+ * Google defaults to Baidu as its fallback; other selections keep Google/Baidu in the chain,
+ * followed by domestic keyless services if needed.
+ */
+enum class TranslationService {
+    GOOGLE,
+    BAIDU,
+    MICROSOFT,
+}
+
+/**
  * Immutable snapshot of all user settings and persisted pane split states.
  */
 data class AppSettings(
@@ -83,6 +94,12 @@ data class AppSettings(
     // 网络与缓存
     val forumServer: String = DEFAULT_FORUM_SERVER,
     val imageCacheLimitMb: Int = DEFAULT_IMAGE_CACHE_LIMIT_MB,
+    // 更新
+    val updateCheckEnabled: Boolean = false,
+    // 图片文字识别与端侧 OCR（默认关闭）
+    val imageOcrEnabled: Boolean = false,
+    val translationService: TranslationService = TranslationService.GOOGLE,
+
     // 界面状态
     val paneSplitPortrait: PaneSplit = PaneSplit.DEFAULT,
     val paneSplitLandscape: PaneSplit = PaneSplit.DEFAULT,
@@ -90,14 +107,17 @@ data class AppSettings(
     val paneMiddleWidthLandscapeDp: Int? = null,
     val sidebarCollapsedPortrait: Boolean = false,
     val sidebarCollapsedLandscape: Boolean = false,
+    val threePaneSidebarHidden: Boolean = true,
+    val paneAutoResizeAnimation: Boolean = true,
 ) {
     fun isSortByPostTime(fid: Int): Boolean = sortByPostTime[fid] == true
 
     companion object {
         const val THEME_SEED_WALLPAPER: String = "WALLPAPER"
 
+        /** 0-based 字号档位索引：0..11 对应 14–30sp 共 12 档（新增 19sp/21sp）。 */
         const val MIN_FONT_STEP: Int = 0
-        const val MAX_FONT_STEP: Int = 9
+        const val MAX_FONT_STEP: Int = 11
         const val DEFAULT_FONT_STEP: Int = 2
 
         /**

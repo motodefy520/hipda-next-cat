@@ -43,3 +43,6 @@
 -keep,allowobfuscation class com.kyant.shapes.RoundedRectangularShape$Corners {
     public *;
 }
+
+# ONNX Runtime (JNI bridge)
+-keep class ai.onnxruntime.** { *; }

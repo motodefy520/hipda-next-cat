@@ -18,6 +18,14 @@ object AppIntentConstants {
     const val EXTRA_THREAD_COUNT: String = "thread_count"
     const val EXTRA_UID: String = "uid"
 
+    /** Muse 分享回传内部动作与清洗后纯文本 Extra（不保留外部 Intent 其余字段）。 */
+    const val INTENT_MUSE_SHARE: String = "net.jejer.hipda.action.MUSE_SHARE"
+    const val EXTRA_MUSE_SHARE_TEXT: String = "muse_share_text"
+
+    /** 分享回传时由 MainActivity 附带「最近一次导出给 Muse 的帖子」信息，用于隐藏标记被应用剥离时兜底回填。 */
+    const val EXTRA_MUSE_LAST_TID: String = "muse_last_export_tid"
+    const val EXTRA_MUSE_LAST_TITLE: String = "muse_last_export_title"
+
     /**
      * 旧版遗留 Extra 键名：仅用于隐私边界剥离校验与测试，新代码严禁写入。
      */

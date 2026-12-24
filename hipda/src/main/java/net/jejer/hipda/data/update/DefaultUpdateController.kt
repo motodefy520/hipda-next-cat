@@ -28,6 +28,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import net.jejer.hipda.BuildConfig
+import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.di.UpdateHttpClient
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -38,11 +39,21 @@ class DefaultUpdateController internal constructor(
     private val httpClient: OkHttpClient,
     private val clockMs: () -> Long,
     private val scope: CoroutineScope,
+    private val settingsRepository: SettingsRepository? = null,
 ) : UpdateController {
 
     @Inject
-    constructor(@ApplicationContext context: Context, @UpdateHttpClient httpClient: OkHttpClient) :
-        this(context, httpClient, System::currentTimeMillis, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+    constructor(
+        @ApplicationContext context: Context,
+        @UpdateHttpClient httpClient: OkHttpClient,
+        settingsRepository: SettingsRepository,
+    ) : this(
+        context = context,
+        httpClient = httpClient,
+        clockMs = System::currentTimeMillis,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        settingsRepository = settingsRepository,
+    )
 
     private class Task(val call: AtomicReference<Call?> = AtomicReference()) {
         lateinit var job: Job
@@ -62,10 +73,20 @@ class DefaultUpdateController internal constructor(
     private var activeSessionId: Int? = null
     private var activeInstallManifest: UpdateManifest? = null
     private val cleanupJob: Job = scope.launch(Dispatchers.IO) { performStartupCleanup() }
+    @Volatile private var updateCheckEnabled: Boolean = settingsRepository == null
+
+    init {
+        settingsRepository?.let { repo ->
+            scope.launch {
+                repo.settings.collect { updateCheckEnabled = it.updateCheckEnabled }
+            }
+        }
+    }
 
     private fun prefs() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     override fun autoCheckOnLaunch() {
+        if (!updateCheckEnabled) return
         synchronized(lock) {
             if (_state.value != UpdateState.Idle || autoTask?.job?.isActive == true || manualTask?.job?.isActive == true) return
             autoTask = launchTask { task ->
@@ -93,6 +114,7 @@ class DefaultUpdateController internal constructor(
     }
 
     override fun checkNow() {
+        if (!updateCheckEnabled) return
         val autoToCancel: Task?
         synchronized(lock) {
             if (_state.value is UpdateState.Downloading || _state.value is UpdateState.NeedsInstallPermission ||

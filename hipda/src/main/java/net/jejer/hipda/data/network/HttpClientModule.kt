@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Qualifier
 import javax.inject.Singleton
 import net.jejer.hipda.data.network.cookie.SiteCookieStore
+import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 
@@ -21,13 +22,23 @@ import okhttp3.OkHttpClient
 @Retention(AnnotationRetention.RUNTIME)
 annotation class RecoveryHttpClient
 
+/** Qualifier for the image [OkHttpClient] isolated from thread-detail HTML requests. */
+@Qualifier
+@Retention(AnnotationRetention.RUNTIME)
+annotation class ImageHttpClient
+
 @Module
 @InstallIn(SingletonComponent::class)
 object HttpClientModule {
 
-    private const val CONNECT_TIMEOUT_SECONDS = 15L
-    private const val READ_TIMEOUT_SECONDS = 30L
-    private const val WRITE_TIMEOUT_SECONDS = 30L
+    private const val CONNECT_TIMEOUT_SECONDS = 8L
+    private const val READ_TIMEOUT_SECONDS = 15L
+    private const val WRITE_TIMEOUT_SECONDS = 20L
+    private const val IMAGE_CONNECT_TIMEOUT_SECONDS = 8L
+    private const val IMAGE_READ_TIMEOUT_SECONDS = 15L
+    private const val IMAGE_WRITE_TIMEOUT_SECONDS = 15L
+    private const val IMAGE_MAX_REQUESTS = 12
+    private const val IMAGE_MAX_REQUESTS_PER_HOST = 3
 
     @Provides
     @Singleton
@@ -46,12 +57,30 @@ object HttpClientModule {
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .followRedirects(false)
             .followSslRedirects(false)
             .addInterceptor(ManualRedirectInterceptor())
             .addInterceptor(BrowserHeaderInterceptor(userAgentProvider))
             .addInterceptor(AppCookieInterceptor(siteCookieStore))
             .addInterceptor(transportInterceptor)
+            .build()
+
+    @Provides
+    @Singleton
+    @ImageHttpClient
+    fun provideImageOkHttpClient(primaryClient: OkHttpClient): OkHttpClient =
+        primaryClient.newBuilder()
+            .dispatcher(
+                Dispatcher().apply {
+                    maxRequests = IMAGE_MAX_REQUESTS
+                    maxRequestsPerHost = IMAGE_MAX_REQUESTS_PER_HOST
+                },
+            )
+            .connectionPool(ConnectionPool(maxIdleConnections = 4, keepAliveDuration = 30L, TimeUnit.SECONDS))
+            .connectTimeout(IMAGE_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(IMAGE_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(IMAGE_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
 
     @Provides

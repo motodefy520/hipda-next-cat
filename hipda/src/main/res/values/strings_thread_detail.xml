@@ -25,6 +25,7 @@
     <string name="thread_detail_menu_copy">复制</string>
     <string name="thread_detail_menu_select_text">文字选择</string>
     <string name="thread_detail_menu_share">分享</string>
+    <string name="thread_detail_menu_read_aloud">朗读</string>
     <string name="thread_detail_menu_edit">编辑</string>
     <string name="thread_detail_menu_delete">删除</string>
     <string name="thread_detail_action_close">关闭</string>
@@ -81,4 +82,57 @@
     <string name="thread_detail_delete_confirm_message">删除后无法恢复。</string>
     <string name="thread_detail_delete_action_cancel">取消</string>
     <string name="thread_detail_status_deleting">正在删除…</string>
+
+    <!-- 帖子全文朗读（系统 TTS） -->
+    <string name="thread_detail_tts_preparing">正在加载全部楼层…</string>
+    <string name="thread_detail_tts_playing">朗读中 · 第 %1$d / %2$d 楼</string>
+    <string name="thread_detail_tts_paused">已暂停 · 第 %1$d / %2$d 楼</string>
+    <string name="thread_detail_tts_finished">朗读完毕 · 共 %1$d 楼</string>
+    <string name="thread_detail_tts_error">当前设备暂不支持语音朗读</string>
+    <string name="thread_detail_tts_error_interrupted">语音朗读中断，请检查系统语音引擎设置</string>
+    <string name="thread_detail_tts_empty">当前帖子暂无可朗读内容</string>
+    <string name="thread_detail_tts_pause">暂停朗读</string>
+    <string name="thread_detail_tts_resume">继续朗读</string>
+    <string name="thread_detail_tts_replay">重新朗读</string>
+    <string name="thread_detail_tts_stop">停止并退出朗读</string>
+    <string name="thread_detail_tts_voice">语音</string>
+    <string name="thread_detail_tts_voice_title">选择朗读语音</string>
+    <string name="thread_detail_tts_voice_default">系统默认</string>
+    <string name="thread_detail_tts_voice_empty">暂无可选语音</string>
+    <string name="thread_detail_tts_speed">语速</string>
+
+    <!-- 图片文字识别与翻译 -->
+    <string name="thread_detail_ocr_recognizing">正在识别图片文字…</string>
+    <string name="thread_detail_ocr_preparing_model">正在准备识别模型…</string>
+    <string name="thread_detail_ocr_no_text">未识别到文字</string>
+    <string name="thread_detail_ocr_translating">正在翻译…</string>
+    <string name="thread_detail_ocr_translation_unavailable">译文暂不可用</string>
+
+    <!-- 发给 Muse（全帖导出与草稿回填） -->
+    <string name="thread_detail_menu_send_to_muse">发给 Muse</string>
+    <string name="thread_detail_muse_task_title">把全帖发给 Muse 做什么？</string>
+    <string name="thread_detail_muse_task_summary">总结</string>
+    <string name="thread_detail_muse_task_draft_reply">拟回复</string>
+    <string name="thread_detail_muse_task_fact_check">核查事实</string>
+    <string name="thread_detail_muse_task_cancel">取消</string>
+    <string name="thread_detail_muse_preparing">正在导出全帖…</string>
+    <string name="thread_detail_muse_exported">已导出全帖文本，请选择 Muse 分享</string>
+    <string name="thread_detail_muse_export_failed">全帖导出失败，请稍后重试</string>
+    <string name="thread_detail_muse_draft_loaded">已填入 Muse 拟回复草稿，请检查后自行发送</string>
+    <string name="thread_detail_muse_draft_loaded_plain">已按帖子编号填入分享草稿，请核对后自行发送</string>
+    <string name="thread_detail_muse_share_unrecognized">未能从分享内容识别帖子编号，请让 Muse 在回复中保留隐藏标记或 TID</string>
+    <string name="thread_detail_muse_prompt_title_fill">回填到刚导出的帖子？</string>
+    <string name="thread_detail_muse_prompt_title_unknown">未能识别帖子编号</string>
+    <string name="thread_detail_muse_prompt_target">目标帖子：%1$s</string>
+    <string name="thread_detail_muse_prompt_draft_label">将填入的草稿：</string>
+    <string name="thread_detail_muse_prompt_hint">分享内容里没有找到帖子编号或隐藏标记（可能被 Muse 剥离）。确认后只填入快速回复框，不会自动发送。</string>
+    <string name="thread_detail_muse_prompt_confirm">回填到该帖</string>
+    <string name="thread_detail_muse_prompt_unknown">分享内容里没有找到帖子编号，也没有可用的最近导出帖子。请让 Muse 在回复末尾保留「〔HiPDA TID=帖子编号〕」或隐藏标记后重新分享。</string>
+    <string name="thread_detail_muse_prompt_received_label">收到的分享内容（节选）：</string>
+    <string name="thread_detail_muse_prompt_close">知道了</string>
+
+    <!-- 弱网快速加载与本地缓存 -->
+    <string name="thread_detail_slow_load_hint">网络较慢，正在重试加载…</string>
+    <string name="thread_detail_action_cancel_load">取消加载</string>
+    <string name="thread_detail_offline_cache_notice">网络不可用，已显示本地缓存内容</string>
 </resources>

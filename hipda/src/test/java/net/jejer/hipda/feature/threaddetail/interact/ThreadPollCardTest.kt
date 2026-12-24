@@ -548,6 +548,7 @@ class ThreadPollCardTest {
                 browseHistoryDao = database.browseHistoryDao(),
                 readingPositionDao = database.readingPositionDao(),
                 notifyRepository = FakeNotifyRepository(),
+                pageHtmlCache = null,
             )
             val vm = ThreadDetailViewModel(detailRepo, gateway, authRepo)
 

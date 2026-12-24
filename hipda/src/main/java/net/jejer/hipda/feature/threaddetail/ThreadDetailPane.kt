@@ -13,7 +13,9 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,10 +41,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import net.jejer.hipda.R
 import net.jejer.hipda.data.favorite.FavoriteKind
 import net.jejer.hipda.data.network.access.ChallengeState
+import net.jejer.hipda.data.settings.TranslationService
 import net.jejer.hipda.data.threaddetail.ThreadDetailFloorItem
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.compose.*
@@ -55,10 +60,23 @@ import net.jejer.hipda.feature.threaddetail.interact.FloorWarningDialog
 import net.jejer.hipda.feature.threaddetail.interact.ThreadPollCard
 import net.jejer.hipda.feature.threaddetail.interact.copyFloorPlainTextToClipboard
 import net.jejer.hipda.feature.threaddetail.interact.shareFloorPlainText
+import net.jejer.hipda.feature.threaddetail.tts.ThreadTtsBar
+import net.jejer.hipda.feature.threaddetail.tts.ThreadTtsController
 import net.jejer.hipda.feature.threaddetail.media.AboveViewportHeightCompensationAuthority
 import net.jejer.hipda.feature.threaddetail.media.LocalAboveViewportHeightCompensationAuthority
 import net.jejer.hipda.feature.threaddetail.media.LocalThreadImageGallery
 import net.jejer.hipda.feature.threaddetail.media.extractThreadGalleryItems
+import net.jejer.hipda.feature.threaddetail.ocr.LocalFloorOcrCoordinator
+import net.jejer.hipda.feature.threaddetail.muse.LocalMuseDraftBridge
+import net.jejer.hipda.feature.threaddetail.muse.MuseDraftRequest
+import net.jejer.hipda.feature.threaddetail.muse.MuseShareMemory
+import net.jejer.hipda.feature.threaddetail.muse.MuseTask
+import net.jejer.hipda.feature.threaddetail.muse.buildMuseShareFileName
+import net.jejer.hipda.feature.threaddetail.muse.buildThreadExportText
+import net.jejer.hipda.feature.threaddetail.muse.shareThreadToMuse
+import net.jejer.hipda.feature.threaddetail.ocr.LocalFloorOcrEnabled
+import net.jejer.hipda.feature.threaddetail.ocr.LocalFloorOcrResults
+import net.jejer.hipda.feature.threaddetail.ocr.ThreadOcrCoordinator
 import net.jejer.hipda.parser.threaddetail.PostFloor
 import net.jejer.hipda.ui.challenge.ChallengeStatusView
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
@@ -491,6 +509,8 @@ fun ThreadDetailPane(
     quickReplyAlignment: Alignment = Alignment.BottomCenter,
     onInlineOverlayStateChanged: ((tid: String, hasInlineOverlay: Boolean) -> Unit)? = null,
     onToolbarClearanceProviderChanged: ((tid: String, provider: (() -> Dp)?) -> Unit)? = null,
+    imageOcrEnabled: Boolean = false,
+    translationService: TranslationService = TranslationService.GOOGLE,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val latestUiState by rememberUpdatedState(uiState)
@@ -504,6 +524,21 @@ fun ThreadDetailPane(
     val reducedMotion = HiTheme.isReducedMotion
     val snackbarController = LocalPaneSnackbarController.current
     val coroutineScope = rememberCoroutineScope()
+    val ttsController = remember(context.applicationContext, args.tid) {
+        ThreadTtsController(context.applicationContext) { message ->
+            coroutineScope.launch { snackbarController.show(message, target = PaneSnackbarTarget.DetailPane) }
+        }
+    }
+    DisposableEffect(ttsController) { onDispose { ttsController.release() } }
+    val ttsState by ttsController.uiState.collectAsStateWithLifecycle()
+
+    val ocrCoordinator = remember(context.applicationContext) { ThreadOcrCoordinator.get(context.applicationContext) }
+    LaunchedEffect(ocrCoordinator, imageOcrEnabled, translationService) {
+        ocrCoordinator.setEnabled(imageOcrEnabled)
+        ocrCoordinator.setTranslationService(translationService)
+    }
+    val ocrResults by ocrCoordinator.results.collectAsStateWithLifecycle()
+    var ttsBarHeightDp by remember(args.tid) { mutableStateOf(0.dp) }
     val detailGlassState = rememberHiGlassState()
     val activeMenuFloorState = remember(args.tid, uiState.tid) { mutableStateOf<PostFloor?>(null) }
     var activeMenuFloor by activeMenuFloorState
@@ -528,12 +563,20 @@ fun ThreadDetailPane(
     var quickReplyOccupiedBottomDp by remember(args.tid) { mutableStateOf(0.dp) }
     var shouldLiftListForQuickReply by remember(args.tid) { mutableStateOf(false) }
     val isQuickReplyOpen = activeReplyTarget != null
-    val hasInlineOverlay = isQuickReplyOpen || isJumpBarExpanded || activeMenuFloor != null || activeSelectionFloor != null || activeWarningFloor != null || uiState.deleteDialog != null
+    var showMuseTaskDialog by remember(args.tid) { mutableStateOf(false) }
+    var museExporting by remember(args.tid) { mutableStateOf(false) }
+    var pendingMuseDraftText by remember(args.tid) { mutableStateOf<String?>(null) }
+    var pendingMuseDraftSeq by remember(args.tid) { mutableLongStateOf(0L) }
+    var pendingMuseDraft by remember(args.tid) { mutableStateOf<MuseDraftRequest?>(null) }
+    var appliedMuseDraftSeq by remember(args.tid) { mutableLongStateOf(0L) }
+    val museDraftBridge = LocalMuseDraftBridge.current
+    val hasInlineOverlay = isQuickReplyOpen || isJumpBarExpanded || activeMenuFloor != null || activeSelectionFloor != null ||
+        activeWarningFloor != null || uiState.deleteDialog != null || ttsState.active
     DisposableEffect(onInlineOverlayStateChanged, args.tid, hasInlineOverlay) {
         onInlineOverlayStateChanged?.invoke(args.tid, hasInlineOverlay)
         onDispose { onInlineOverlayStateChanged?.invoke(args.tid, false) }
     }
-    val effectiveSuppressBottomGlass = chromeSpec.suppressBottomGlass || isQuickReplyOpen
+    val effectiveSuppressBottomGlass = chromeSpec.suppressBottomGlass || isQuickReplyOpen || ttsState.active
 
     // 返回优先级（Addendum #3）：PositionStack 仅在非空时拦截，且优先于 E3 多栏返回栈，
     // 晚于内联跳页条收起与楼层长按菜单关闭（Compose BackHandler 后进先出）。
@@ -763,12 +806,23 @@ fun ThreadDetailPane(
     val discardDraftLabel = stringResource(R.string.compose_action_discard_draft)
     val replySentMsg = stringResource(R.string.compose_snackbar_reply_sent)
     val viewReplyLabel = stringResource(R.string.compose_action_view)
+    val museTaskDialogTitle = stringResource(R.string.thread_detail_muse_task_title)
+    val museTaskSummary = stringResource(R.string.thread_detail_muse_task_summary)
+    val museTaskDraftReply = stringResource(R.string.thread_detail_muse_task_draft_reply)
+    val museTaskFactCheck = stringResource(R.string.thread_detail_muse_task_fact_check)
+    val museTaskCancel = stringResource(R.string.thread_detail_muse_task_cancel)
+    val musePreparingMsg = stringResource(R.string.thread_detail_muse_preparing)
+    val museExportedMsg = stringResource(R.string.thread_detail_muse_exported)
+    val museExportFailedMsg = stringResource(R.string.thread_detail_muse_export_failed)
+    val museDraftLoadedMsg = stringResource(R.string.thread_detail_muse_draft_loaded)
+    val museDraftLoadedPlainMsg = stringResource(R.string.thread_detail_muse_draft_loaded_plain)
+    val museChooserTitle = stringResource(R.string.thread_detail_menu_send_to_muse)
     val bottomInset = contentPadding.calculateBottomPadding()
     val fixedBottomClearance = bottomInset + ThreadBottomToolbarClearance
-    val effectiveListBottomClearance = if (isQuickReplyOpen && shouldLiftListForQuickReply) {
-        maxOf(fixedBottomClearance, quickReplyOccupiedBottomDp)
-    } else {
-        fixedBottomClearance
+    val effectiveListBottomClearance = when {
+        isQuickReplyOpen && shouldLiftListForQuickReply -> maxOf(fixedBottomClearance, quickReplyOccupiedBottomDp)
+        ttsState.active -> maxOf(fixedBottomClearance, ttsBarHeightDp)
+        else -> fixedBottomClearance
     }
 
     val toolbarMounted = !effectiveSuppressBottomGlass && bodySlot == DetailBodySlot.CONTENT
@@ -895,6 +949,87 @@ fun ThreadDetailPane(
         }
     }
 
+    // Muse 分享回传：监听宿主下发的草稿请求（以稳定的 args.tid 匹配，不依赖尚未加载完成的 uiState.tid）。
+    LaunchedEffect(museDraftBridge, args.tid) {
+        val bridge = museDraftBridge ?: return@LaunchedEffect
+        bridge.incomingDraft.collect { request ->
+            if (request == null || request.tid != args.tid) return@collect
+            if (request.seq == appliedMuseDraftSeq) return@collect
+            pendingMuseDraft = request
+        }
+    }
+
+    // 等原帖首屏信息（fid/作者）就绪后再展开快速回复，避免以 fid=0 打开导致后续无法提交；最多等 8 秒，超时也照样把草稿列出来。
+    LaunchedEffect(pendingMuseDraft?.seq, args.tid) {
+        val bridge = museDraftBridge
+        val request = pendingMuseDraft ?: return@LaunchedEffect
+        if (request.seq == appliedMuseDraftSeq) {
+            pendingMuseDraft = null
+            return@LaunchedEffect
+        }
+        withTimeoutOrNull(MUSE_DRAFT_WAIT_MS) {
+            snapshotFlow { latestUiState.fid }.first { it > 0 }
+        }
+        if (pendingMuseDraft?.seq != request.seq) return@LaunchedEffect
+        val live = latestUiState
+        val tid = args.tid
+        pendingMuseDraft = null
+        appliedMuseDraftSeq = request.seq
+        isJumpBarExpanded = false
+        activeMenuFloor = null
+        pendingMuseDraftText = request.draft
+        pendingMuseDraftSeq = request.seq
+        activeReplyTarget = QuickReplyTarget(
+            tid = tid,
+            fid = live.fid.takeIf { it > 0 } ?: args.fid,
+            mode = QuickReplyMode.ReplyThread,
+            threadAuthor = live.threadAuthorName ?: args.author,
+        )
+        bridge?.consume(request.seq)
+        coroutineScope.launch {
+            snackbarController.show(
+                if (request.strictMarker) museDraftLoadedMsg else museDraftLoadedPlainMsg,
+                target = PaneSnackbarTarget.DetailPane,
+            )
+        }
+    }
+
+    val exportThreadToMuse: (MuseTask) -> Unit = exportThreadToMuse@{ task ->
+        if (museExporting) return@exportThreadToMuse
+        museExporting = true
+        coroutineScope.launch {
+            snackbarController.show(musePreparingMsg, target = PaneSnackbarTarget.DetailPane)
+            val floors = runCatching { viewModel.loadAllFloorsForReading() }.getOrDefault(emptyList())
+            val tid = uiState.tid.ifBlank { args.tid }
+                val exported = if (floors.isNotEmpty() && tid.isNotBlank()) {
+                    val text = buildThreadExportText(
+                        tid = tid,
+                        floors = floors,
+                        task = task,
+                        fid = uiState.fid.takeIf { it > 0 } ?: args.fid,
+                        title = uiState.title.ifBlank { args.title },
+                        forumServer = uiState.forumServer,
+                    )
+                    val exportTitle = uiState.title.ifBlank { args.title }
+                    shareThreadToMuse(
+                        context = context,
+                        exportText = text,
+                        fileName = buildMuseShareFileName(tid, task),
+                        subject = exportTitle.ifBlank { "HiPDA 帖子 $tid" },
+                        chooserTitle = museChooserTitle,
+                    ).also { shared ->
+                        // 记录最近导出的帖子：Muse 分享回来若丢失隐藏标记/TID，可弹窗让用户确认后回填到该帖。
+                        if (shared) runCatching { MuseShareMemory.rememberExport(context, tid, exportTitle) }
+                    }
+                } else false
+            snackbarController.show(
+                if (exported) museExportedMsg else museExportFailedMsg,
+                target = PaneSnackbarTarget.DetailPane,
+            )
+            museExporting = false
+        }
+    }
+
     Surface(modifier = modifier.fillMaxSize(), color = cs.background, contentColor = cs.onBackground) {
         Box(modifier = Modifier.fillMaxSize()) {
             // 严格兄弟节点 1：正文内容区（仅 LazyColumn 挂载 detailGlassState，底部固定预留工具条高度不随展开/IME 跳动）
@@ -909,7 +1044,12 @@ fun ThreadDetailPane(
                     DetailBodySlot.CHALLENGE -> Box(Modifier.fillMaxSize().padding(top = topClearance), Alignment.Center) {
                         ChallengeStatusView(uiState.challengeState, viewModel::retry, failure = uiState.challengeFailure, errorDetails = uiState.error?.details)
                     }
-                    DetailBodySlot.SKELETON -> ThreadDetailSkeleton(topClearance)
+                    DetailBodySlot.SKELETON -> ThreadDetailSkeleton(
+                        topPadding = topClearance,
+                        isSlowLoad = uiState.isSlowLoad,
+                        onRetry = { viewModel.retry() },
+                        onCancel = viewModel::cancelLoad,
+                    )
                     DetailBodySlot.ERROR -> Box(Modifier.fillMaxSize().padding(top = topClearance), Alignment.Center) {
                         uiState.error?.let { err ->
                             HiErrorState(stringResource(err.messageRes), details = err.displayDetails, action = err.toStateAction(viewModel::retry, onOpenLogin))
@@ -933,6 +1073,9 @@ fun ThreadDetailPane(
                         CompositionLocalProvider(
                             LocalAboveViewportHeightCompensationAuthority provides scrollCompensationAuthority,
                             LocalThreadImageGallery provides threadImageGallery,
+                            LocalFloorOcrEnabled provides imageOcrEnabled,
+                            LocalFloorOcrResults provides ocrResults,
+                            LocalFloorOcrCoordinator provides ocrCoordinator,
                         ) {
                             LazyColumn(
                                 state = listState,
@@ -1103,6 +1246,20 @@ fun ThreadDetailPane(
                 )
             }
 
+            // 严格兄弟节点 3b：底部朗读控制条（与工具条互斥，BackHandler 停止并退出朗读）
+            if (ttsState.active) {
+                ThreadTtsBar(
+                    state = ttsState,
+                    glassState = detailGlassState,
+                    onTogglePause = ttsController::togglePause,
+                    onSelectVoice = ttsController::selectVoice,
+                    onSelectSpeed = ttsController::setSpeechRate,
+                    onStop = ttsController::stop,
+                    onHeightChanged = { ttsBarHeightDp = it },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
             // 严格兄弟节点 4：楼层长按菜单（纯色表面，零玻璃标记开销）
             FloorContextMenuOverlay(
                 floor = activeMenuFloor,
@@ -1163,6 +1320,15 @@ fun ThreadDetailPane(
                         chooserTitle = shareChooserTitle,
                     )
                 },
+                onReadAloud = {
+                    isJumpBarExpanded = false
+                    coroutineScope.launch {
+                        ttsController.beginPreparing()
+                        val floors = viewModel.loadAllFloorsForReading()
+                        ttsController.startWithFloors(floors)
+                    }
+                },
+                onSendToMuse = { showMuseTaskDialog = true },
                 onEdit = { floor ->
                     isJumpBarExpanded = false
                     resolvedComposeSlots.onExpandToFullEditor?.invoke(
@@ -1192,10 +1358,17 @@ fun ThreadDetailPane(
             if (isQuickReplyOpen) {
                 val resolvedQuickReplyVm = quickReplyViewModel ?: viewModel<QuickReplyViewModel>(key = "quick_reply:${args.tid}")
                 SideEffect { if (boundQuickReplyVm !== resolvedQuickReplyVm) boundQuickReplyVm = resolvedQuickReplyVm }
-                LaunchedEffect(activeReplyTarget, resolvedQuickReplyVm) {
+                LaunchedEffect(activeReplyTarget, resolvedQuickReplyVm, pendingMuseDraftSeq) {
                     val target = activeReplyTarget ?: return@LaunchedEffect
-                    resolvedQuickReplyVm.open(target) { pid ->
+                    val resolveFloorInfo: (String) -> Pair<Int, String>? = { pid ->
                         latestUiState.floors.firstOrNull { it.postId == pid }?.let { it.floor.floor to it.floor.author }
+                    }
+                    val injectedDraft = pendingMuseDraftText
+                    if (injectedDraft != null) {
+                        pendingMuseDraftText = null
+                        resolvedQuickReplyVm.openWithDraft(target, injectedDraft, resolveFloorInfo)
+                    } else {
+                        resolvedQuickReplyVm.open(target, resolveFloorInfo)
                     }
                 }
                 QuickReplySheet(
@@ -1213,6 +1386,14 @@ fun ThreadDetailPane(
                     maxSheetWidthDp = quickReplyMaxWidthDp,
                     sheetAlignment = quickReplyAlignment,
                 )
+            }
+
+            // 朗读态返回键优先停止播放并退出（内联菜单/弹窗打开时让位给它们）
+            BackHandler(
+                enabled = ttsState.active && activeMenuFloor == null && activeSelectionFloor == null &&
+                    activeWarningFloor == null && uiState.deleteDialog == null && !isQuickReplyOpen && !isJumpBarExpanded,
+            ) {
+                ttsController.stop()
             }
 
             // 严格兄弟节点 6/7/8：单楼文字选择、警告记录与删除确认弹窗（仅打开时挂载，纯色零玻璃，BackHandler 置顶于 LIFO 栈顶）
@@ -1234,6 +1415,30 @@ fun ThreadDetailPane(
                     onOpenLogin()
                 },
             )
+            if (showMuseTaskDialog) {
+                AlertDialog(
+                    onDismissRequest = { showMuseTaskDialog = false },
+                    title = { Text(museTaskDialogTitle) },
+                    text = {
+                        Column(Modifier.fillMaxWidth()) {
+                            listOf(
+                                MuseTask.SUMMARIZE to museTaskSummary,
+                                MuseTask.DRAFT_REPLY to museTaskDraftReply,
+                                MuseTask.FACT_CHECK to museTaskFactCheck,
+                            ).forEach { (task, label) ->
+                                TextButton(
+                                    onClick = {
+                                        showMuseTaskDialog = false
+                                        exportThreadToMuse(task)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text(label, modifier = Modifier.fillMaxWidth()) }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showMuseTaskDialog = false }) { Text(museTaskCancel) } },
+                )
+            }
         }
     }
 }
@@ -1274,9 +1479,30 @@ private fun resolveViewportAnchor(
 }
 
 @Composable
-private fun ThreadDetailSkeleton(topPadding: Dp) {
+private fun ThreadDetailSkeleton(
+    topPadding: Dp,
+    isSlowLoad: Boolean = false,
+    onRetry: () -> Unit = {},
+    onCancel: () -> Unit = {},
+) {
     Box(Modifier.fillMaxSize().padding(top = topPadding), Alignment.TopCenter) {
         Column(Modifier.widthIn(max = PostMaxContentWidth).fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            if (isSlowLoad) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.thread_detail_slow_load_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.common_action_retry)) }
+                    TextButton(onClick = onCancel) { Text(stringResource(R.string.thread_detail_action_cancel_load)) }
+                }
+            }
             repeat(4) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1291,3 +1517,6 @@ private fun ThreadDetailSkeleton(topPadding: Dp) {
         }
     }
 }
+
+/** Muse 草稿回填时等待原帖首屏信息（fid）就绪的最长时间，超时也照样弹出快速回复并填入草稿。 */
+private const val MUSE_DRAFT_WAIT_MS: Long = 8_000L

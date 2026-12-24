@@ -140,7 +140,7 @@ class ThreadDetailFullTitleTest {
             HiTheme(
                 themeMode = HiThemeMode.LIGHT,
                 seed = HiColorPresets.Brand.toSeed(),
-                fontSizeStep = HiFontSizeStep.STEP_10,
+                fontSizeStep = HiFontSizeStep.STEP_12,
             ) {
                 listState = rememberLazyListState()
                 ThreadDetailPane(
