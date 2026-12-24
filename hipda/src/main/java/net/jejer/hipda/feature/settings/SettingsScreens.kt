@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
@@ -63,6 +64,7 @@ import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
 import net.jejer.hipda.ui.designsystem.topbar.HiSolidTopBar
 import net.jejer.hipda.ui.shell.ForumMetadata
 import net.jejer.hipda.ui.shell.ForumMetadataRegistry
+import net.jejer.hipda.ui.shell.currentShellPaneLayout
 
 private enum class SettingsSubPage { ManageForums, Blacklist }
 private enum class SettingsDialogKind { TailText, TailUrl, ForumServer, CacheLimit, QuietBegin, QuietEnd, ErrorLogs }
@@ -643,6 +645,16 @@ private fun LazyListScope.aboutItems(
     onShareLogs: () -> Unit,
 ) {
     item("version") { ClickableSettingRow(stringResource(R.string.settings_version_title), appVersionName, enabled = false, onClick = {}) }
+    if (BuildConfig.IS_MAGIC_V_BUILD) item("foldable_window_diagnostic") {
+        val size = LocalWindowInfo.current.containerDpSize
+        val layout = currentShellPaneLayout(leftCollapsedPref = false, hasDetailContent = false)
+        ClickableSettingRow(
+            title = stringResource(R.string.settings_foldable_diagnostic_title),
+            summary = "${size.width.value.roundToInt()}×${size.height.value.roundToInt()}dp · ${layout.layoutMode} · ${Build.MANUFACTURER}/${Build.DEVICE}",
+            enabled = false,
+            onClick = {},
+        )
+    }
     item("update_check_enabled") {
         SwitchSettingRow(
             stringResource(R.string.update_check_enabled_title),

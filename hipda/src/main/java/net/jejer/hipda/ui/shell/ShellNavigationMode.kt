@@ -266,7 +266,7 @@ fun shellNavigationMode(
 /**
  * 纯函数计算自适应三栏 / 双栏 / 单栏布局参数。
  *
- * 先按浮点窗口尺寸完成 `< 480f / 铰链 / < 600f / < 680f / < 840f` 分档判定，再取整 `w = widthDp.roundToInt()`，
+ * 先按浮点窗口尺寸完成 `< 480f / 铰链 / < 600f / < threePaneBreakpointDp（默认 680f）/ < 840f` 分档判定，再取整 `w = widthDp.roundToInt()`，
  * 随后按整数顺序计算 `L → S = w - L → M → R = S - M`，确保非整数真机窗口宽同样严格满足 `L + M + R == w`。
  */
 fun calculateShellPaneLayout(
@@ -276,6 +276,7 @@ fun calculateShellPaneLayout(
     leftCollapsedPref: Boolean = false,
     hasDetailContent: Boolean = false,
     hideSidebarInThreePane: Boolean = false,
+    threePaneBreakpointDp: Float = SHELL_THREE_PANE_WIDTH_BREAKPOINT_DP,
 ): ShellPaneLayout {
     val w = widthDp.roundToInt().coerceAtLeast(0)
 
@@ -358,8 +359,8 @@ fun calculateShellPaneLayout(
         )
     }
 
-    // 4. 图标轨单栏（600–679dp）
-    if (widthDp < SHELL_THREE_PANE_WIDTH_BREAKPOINT_DP) {
+    // 4. 图标轨单栏（600dp 至三栏阈值前；Magic V 专用版将阈值降到 600dp）
+    if (widthDp < threePaneBreakpointDp) {
         val left = SHELL_SIDEBAR_COLLAPSED_WIDTH_DP
         val remaining = (w - left).coerceAtLeast(0)
         return ShellPaneLayout(

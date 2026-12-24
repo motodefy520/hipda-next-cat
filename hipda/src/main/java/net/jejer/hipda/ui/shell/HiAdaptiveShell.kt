@@ -1,5 +1,6 @@
 package net.jejer.hipda.ui.shell
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -51,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.integerResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -150,7 +152,17 @@ fun currentShellPaneLayout(
     val windowDpSize = LocalWindowInfo.current.containerDpSize
     val windowPosture = currentWindowAdaptiveInfoV2().windowPosture
     val density = LocalDensity.current
-    val verticalSeparatingHinge = windowPosture.hingeList.firstOrNull { it.isVertical && it.isSeparating }
+    val threePaneBreakpointDp = integerResource(R.integer.shell_three_pane_width_breakpoint_dp).toFloat()
+    // 荣耀官方折叠屏适配文档指出 Magic V 一代产品名为 HNMGI；该机无铰链角度传感器，
+    // WindowManager 可能上报贯穿内屏的竖向 separating hinge，使宽度判定误入 HingeFallbackSinglePane。
+    // 对此机型忽略铰链上报，完全按真实窗口宽度决策分栏。
+    val isHonorMagicV1 = Build.MANUFACTURER.equals("HONOR", ignoreCase = true) &&
+        Build.DEVICE.equals("HNMGI", ignoreCase = true)
+    val verticalSeparatingHinge = if (isHonorMagicV1) {
+        null
+    } else {
+        windowPosture.hingeList.firstOrNull { it.isVertical && it.isSeparating }
+    }
     val hingeBoundsDp = verticalSeparatingHinge?.bounds?.let { bounds ->
         with(density) {
             ShellHingeBoundsDp(
@@ -166,6 +178,7 @@ fun currentShellPaneLayout(
         leftCollapsedPref = leftCollapsedPref,
         hasDetailContent = hasDetailContent,
         hideSidebarInThreePane = hideSidebarInThreePane,
+        threePaneBreakpointDp = threePaneBreakpointDp,
     )
 }
 
