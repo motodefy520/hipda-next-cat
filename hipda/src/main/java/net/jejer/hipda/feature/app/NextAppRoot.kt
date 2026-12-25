@@ -181,7 +181,7 @@ fun NextAppRoot(
         if (!settings.updateCheckEnabled) hostViewModel.updateController?.cancel()
     }
 
-    // 帖子正文后台预热：启动缓存当前列表前 20 个非置顶帖，阅读时缓存后续 10 个；已缓存跳过
+    // 帖子正文后台预热：启动缓存当前列表前 20 个非置顶帖；打开帖子后台刷新完成后，预热前后各 20 个；已缓存跳过
     val warmCandidates = remember(forumUiState.items) {
         forumUiState.items.map { WarmCacheCandidate(it.tid, it.summary.isSticky) }
     }
@@ -203,7 +203,7 @@ fun NextAppRoot(
         val controller = threadWarmCacheController ?: return@LaunchedEffect
         val selected = appState.selectedThread ?: return@LaunchedEffect
         if (warmCandidates.isEmpty()) return@LaunchedEffect
-        controller.warmFollowing(warmCandidates, selected.tid)
+        controller.warmAround(warmCandidates, selected.tid)
     }
 
     val pendingIntents by hostViewModel.pendingIntents.collectAsStateWithLifecycle()

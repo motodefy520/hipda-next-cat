@@ -706,6 +706,19 @@ fun ThreadDetailPane(
         )
     }
 
+    val backgroundUpdateEvent = uiState.backgroundUpdateEvent
+    val backgroundUpdateMessage = backgroundUpdateEvent?.let {
+        stringResource(R.string.thread_detail_background_updated, it.addedCount)
+    }
+    LaunchedEffect(backgroundUpdateEvent?.id) {
+        if (backgroundUpdateEvent == null || backgroundUpdateMessage == null) return@LaunchedEffect
+        viewModel.consumeBackgroundUpdateEvent(backgroundUpdateEvent.id)
+        snackbarController.show(
+            message = backgroundUpdateMessage,
+            target = PaneSnackbarTarget.DetailPane,
+        )
+    }
+
     val activeSnackbarEvent = uiState.snackbarEvent
     val undoActionLabel = stringResource(R.string.thread_detail_action_undo)
     val favoritedMsg = stringResource(R.string.thread_detail_snackbar_favorited)

@@ -146,6 +146,7 @@ class ThreadDetailRepositoryTest {
         maxBrowseHistory: Int = DefaultThreadDetailRepository.DEFAULT_MAX_BROWSE_HISTORY,
         solver: ChallengeSolver = ChallengeSolver { SolveResult.Failed(IllegalStateException("Unexpected challenge")) },
         customReadingPositionDao: ReadingPositionDao = readingPositionDao,
+        pageHtmlCache: ThreadPageHtmlCache? = null,
     ): DefaultThreadDetailRepository {
         val client = HttpClientModule.provideOkHttpClient(
             siteCookieStore = cookieStore,
@@ -178,6 +179,7 @@ class ThreadDetailRepositoryTest {
             notifyRepository = FakeNotifyRepository(),
             clock = { nowMs.get() },
             maxBrowseHistory = maxBrowseHistory,
+            pageHtmlCache = pageHtmlCache,
         )
     }
 

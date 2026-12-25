@@ -28,7 +28,13 @@ import androidx.compose.ui.unit.dp
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +57,7 @@ import net.jejer.hipda.data.threaddetail.ThreadDetailError
 import net.jejer.hipda.data.threaddetail.ThreadDetailFilter
 import net.jejer.hipda.data.threaddetail.ThreadDetailFloorItem
 import net.jejer.hipda.data.threaddetail.ThreadDetailLoadResult
+import net.jejer.hipda.data.threaddetail.ThreadBackgroundUpdate
 import net.jejer.hipda.data.threaddetail.ThreadDetailRepository
 import net.jejer.hipda.feature.common.DetailChromeSpec
 import net.jejer.hipda.feature.common.FullScreenToggle
@@ -545,6 +552,8 @@ class ThreadDetailViewModelTest {
         @Volatile var returnEmptyForFilter: Boolean = false
         @Volatile var suspendHook: (suspend () -> Unit)? = null
         @Volatile var nextResultProvider: ((String, Int, ThreadDetailFilter) -> ThreadDetailLoadResult)? = null
+        val backgroundUpdates = MutableSharedFlow<ThreadBackgroundUpdate>(extraBufferCapacity = 8)
+        override fun observeBackgroundUpdates(): Flow<ThreadBackgroundUpdate> = backgroundUpdates
 
         override suspend fun loadPage(
             tid: String,
@@ -620,6 +629,50 @@ class ThreadDetailViewModelTest {
         override suspend fun removeAccount(uid: String) = Unit
         override suspend fun trySilentRelogin(failedEpoch: Long, priority: AccessPriority): SilentReloginResult =
             SilentReloginResult.NotLoggedIn
+    }
+
+    @Test
+    fun backgroundUpdate_mergesNewAndModifiedFloorsWithoutResettingReadingState() = runBlocking {
+        val detailRepo = ProgrammableThreadDetailRepository()
+        val vm = ThreadDetailViewModel(detailRepo, createIdleGateway())
+        val collector = launch { vm.uiState.collect {} }
+        vm.bindArgs(ThreadNavArgs(tid = "2602293", title = "后台更新测试"))
+        withTimeout(5_000) {
+            while (vm.uiState.value.floors.size != 20) delay(20)
+        }
+        val initial = vm.uiState.value
+        assertEquals("2602293", initial.tid)
+        assertEquals(ThreadDetailFilterUi.All, initial.filter)
+        assertEquals(1, initial.firstLoadedPage)
+        assertEquals(1, initial.lastLoadedPage)
+        assertFalse(initial.isLoading)
+        delay(200)
+        val sampleFloors = buildSampleSuccess("2602293", 1, ThreadDetailFilter.All).page.floors
+        val modified = sampleFloors[1].copy(author = "改名后的坛友")
+        val added = sampleFloors.last().copy(postId = "2602293_p1_21", floor = 21)
+        detailRepo.backgroundUpdates.emit(
+            ThreadBackgroundUpdate(
+                tid = "2602293",
+                page = 1,
+                filter = ThreadDetailFilter.All,
+                addedFloors = listOf(added),
+                updatedFloors = listOf(modified),
+                newLastPage = 3,
+                hasChanges = true,
+            ),
+        )
+        composeRule.waitForIdle()
+        withTimeout(5_000) {
+            while (vm.uiState.value.floors.size != 21) delay(20)
+        }
+        val updated = vm.uiState.value
+        assertEquals(21, updated.floors.size)
+        assertEquals("改名后的坛友", updated.floors[1].floor.author)
+        assertEquals("2602293_p1_21", updated.floors.last().postId)
+        assertEquals(initial.pendingScroll, updated.pendingScroll)
+        assertFalse(updated.isLoading)
+        assertEquals(1, updated.backgroundUpdateEvent?.addedCount)
+        collector.cancel()
     }
 
     companion object {

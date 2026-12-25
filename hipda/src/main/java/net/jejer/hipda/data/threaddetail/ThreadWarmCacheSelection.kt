@@ -12,11 +12,12 @@ data class WarmCacheCandidate(
 /**
  * Pure selection rules for background thread page warm-up:
  * - On app launch: first [INITIAL_LIMIT] non-sticky threads of the current list.
- * - While reading a thread: the next [FOLLOWING_LIMIT] non-sticky threads after it.
+ * - While reading a thread: [AROUND_LIMIT] non-sticky threads before and after it.
  */
 object ThreadWarmCacheSelection {
     const val INITIAL_LIMIT: Int = 20
     const val FOLLOWING_LIMIT: Int = 10
+    const val AROUND_LIMIT: Int = 20
 
     fun initialTids(
         items: List<WarmCacheCandidate>,
@@ -43,6 +44,40 @@ object ThreadWarmCacheSelection {
             .distinct()
             .take(limit.coerceAtLeast(0))
             .toList()
+    }
+
+    /**
+     * Returns up to [limit] non-sticky threads before and after [currentTid], nearest first
+     * within each side. Threads already present in the page cache are skipped by the controller.
+     */
+    fun aroundTids(
+        items: List<WarmCacheCandidate>,
+        currentTid: String,
+        limit: Int = AROUND_LIMIT,
+    ): List<String> {
+        val normalizedCurrent = normalizeTid(currentTid) ?: return emptyList()
+        val index = items.indexOfFirst { normalizeTid(it.tid) == normalizedCurrent }
+        if (index < 0) return emptyList()
+        val safeLimit = limit.coerceAtLeast(0)
+        val before = items.asSequence()
+            .take(index)
+            .toList()
+            .asReversed()
+            .asSequence()
+            .filter { !it.isSticky }
+            .mapNotNull { normalizeTid(it.tid) }
+            .distinct()
+            .take(safeLimit)
+            .toList()
+            .asReversed()
+        val after = items.asSequence()
+            .drop(index + 1)
+            .filter { !it.isSticky }
+            .mapNotNull { normalizeTid(it.tid) }
+            .distinct()
+            .take(safeLimit)
+            .toList()
+        return (before + after).distinct()
     }
 
     private fun normalizeTid(raw: String?): String? {

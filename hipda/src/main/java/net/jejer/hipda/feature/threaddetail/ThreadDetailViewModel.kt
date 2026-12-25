@@ -78,6 +78,9 @@ data class HighlightedFloor(val postId: String, val tokenId: Long)
 data class ThreadDetailNotice(val id: Long, val error: UiError)
 
 @Immutable
+data class ThreadDetailBackgroundUpdateEvent(val id: Long, val addedCount: Int)
+
+@Immutable
 sealed interface ThreadDetailSnackbarEvent {
     val id: Long
 
@@ -132,6 +135,7 @@ data class ThreadDetailUiState(
     val isPollSubmitting: Boolean = false,
     val pollError: UiError? = null,
     val notice: ThreadDetailNotice? = null,
+    val backgroundUpdateEvent: ThreadDetailBackgroundUpdateEvent? = null,
     val isFavorited: Boolean = false,
     val isAttention: Boolean = false,
     val canPopPositionStack: Boolean = false,
@@ -180,6 +184,7 @@ private data class DetailMetaState(
     val isPollSubmitting: Boolean = false,
     val pollError: UiError? = null,
     val notice: ThreadDetailNotice? = null,
+    val backgroundUpdateEvent: ThreadDetailBackgroundUpdateEvent? = null,
     val isFavorited: Boolean = false,
     val isAttention: Boolean = false,
     val canPopPositionStack: Boolean = false,
@@ -272,6 +277,13 @@ class ThreadDetailViewModel(
     private val inFlightPages = HashSet<Pair<Long, Int>>()
 
     private val metaState = MutableStateFlow(DetailMetaState())
+
+    init {
+        viewModelScope.launch {
+            threadDetailRepository.observeBackgroundUpdates().collect(::mergeBackgroundUpdate)
+        }
+    }
+
     private val observedFloors: Flow<List<ThreadDetailFloorItem>> =
         threadDetailRepository.observeFloors(metaState.map { it.rawFloors }.distinctUntilChanged())
 
@@ -290,6 +302,7 @@ class ThreadDetailViewModel(
             appendError = m.appendError, prependGeneration = m.prependGeneration, resetEpoch = m.resetEpoch,
             fid = m.fid, currentUserUid = m.currentUserUid, highlightedFloor = m.highlightedFloor,
             isPollSubmitting = m.isPollSubmitting, pollError = m.pollError, notice = m.notice,
+            backgroundUpdateEvent = m.backgroundUpdateEvent,
             isFavorited = m.isFavorited, isAttention = m.isAttention,
             canPopPositionStack = m.canPopPositionStack, forumServer = m.forumServer,
             snackbarEvent = m.snackbarEvent, snackbarResetSeq = m.snackbarResetSeq,
@@ -872,6 +885,40 @@ class ThreadDetailViewModel(
     fun consumeNotice(noticeId: Long) {
         metaState.update { cur ->
             if (cur.notice?.id == noticeId) cur.copy(notice = null) else cur
+        }
+    }
+
+    fun consumeBackgroundUpdateEvent(eventId: Long) {
+        metaState.update { cur ->
+            if (cur.backgroundUpdateEvent?.id == eventId) cur.copy(backgroundUpdateEvent = null) else cur
+        }
+    }
+
+    /**
+     * Silently merges a background refresh of the currently open page into the visible floor list.
+     * Never changes scroll anchors, loading flags or pending scroll targets, so reading is not
+     * interrupted; only a short snackbar announces newly arrived replies.
+     */
+    private fun mergeBackgroundUpdate(update: ThreadBackgroundUpdate) {
+        if (!update.hasChanges) return
+        val cur = metaState.value
+        if (cur.tid != update.tid || cur.rawFloors.isEmpty()) return
+        if (cur.isLoading || cur.isPrepending || cur.isAppending) return
+        if (cur.filter.toRepositoryFilter() != update.filter) return
+        if (update.page !in cur.firstLoadedPage..cur.lastLoadedPage) return
+        val merged = ThreadPageDiff.mergeFloorDiff(
+            current = cur.rawFloors,
+            diff = ThreadPageDiff.FloorDiff(update.addedFloors, update.updatedFloors),
+        )
+        if (merged === cur.rawFloors) return
+        val addedCount = update.addedFloors.size
+        val event = if (addedCount > 0) ThreadDetailBackgroundUpdateEvent(++noticeSeq, addedCount) else null
+        metaState.update { state ->
+            state.copy(
+                rawFloors = merged,
+                lastPage = if (update.newLastPage > state.lastPage) update.newLastPage else state.lastPage,
+                backgroundUpdateEvent = event ?: state.backgroundUpdateEvent,
+            )
         }
     }
 

@@ -108,6 +108,21 @@ sealed interface ThreadDetailLoadResult {
     }
 }
 
+/**
+ * Outcome of a silent background refresh of an already cached thread page.
+ * Emitted on completion even when [hasChanges] is false so background warm-up can wait for
+ * the current thread to finish refreshing before queueing neighbouring threads.
+ */
+data class ThreadBackgroundUpdate(
+    val tid: String,
+    val page: Int,
+    val filter: ThreadDetailFilter,
+    val addedFloors: List<PostFloor> = emptyList(),
+    val updatedFloors: List<PostFloor> = emptyList(),
+    val newLastPage: Int = 1,
+    val hasChanges: Boolean = false,
+)
+
 /** Result of submitting a first-floor poll vote and refreshing page 1 with updated poll counts. */
 sealed interface PollVoteResult {
     data class Success(

@@ -131,4 +131,10 @@ interface ThreadDetailRepository {
      * Already cached threads are skipped without any network request.
      */
     suspend fun warmFirstPage(tid: String): Boolean = false
+
+    /** Emits a completion signal (with floor-level diff when changed) for silent refreshes of cached pages. */
+    fun observeBackgroundUpdates(): Flow<ThreadBackgroundUpdate> = kotlinx.coroutines.flow.emptyFlow()
+
+    /** Suspends until any in-flight silent background refresh for [tid] finishes. */
+    suspend fun awaitBackgroundRefresh(tid: String) = Unit
 }

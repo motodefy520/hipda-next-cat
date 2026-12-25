@@ -79,4 +79,22 @@ class ThreadWarmCacheSelectionTest {
         )
         assertEquals(listOf("2", "4", "5"), ThreadWarmCacheSelection.followingTids(items, "1"))
     }
+
+    @Test
+    fun aroundTidsTakesTwentyBeforeAndAfterCurrentNearestFirst() {
+        val items = candidates(1..60)
+        val tids = ThreadWarmCacheSelection.aroundTids(items, "35")
+        assertEquals(40, tids.size)
+        assertEquals((15..34).map(Int::toString), tids.take(20))
+        assertEquals((36..55).map(Int::toString), tids.drop(20))
+    }
+
+    @Test
+    fun aroundTidsSkipsStickyAndDeduplicatesAndHandlesEdges() {
+        val items = candidates(1..10, stickyTids = setOf("2", "4", "7", "9"))
+        val tids = ThreadWarmCacheSelection.aroundTids(items, "5", limit = 2)
+        assertEquals(listOf("1", "3", "6", "8"), tids)
+        assertEquals(emptyList<String>(), ThreadWarmCacheSelection.aroundTids(items, "999"))
+        assertEquals(listOf("1", "3", "6", "8", "10"), ThreadWarmCacheSelection.aroundTids(items, "5", limit = 20))
+    }
 }

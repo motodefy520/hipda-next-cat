@@ -135,4 +135,5 @@
     <string name="thread_detail_slow_load_hint">网络较慢，正在重试加载…</string>
     <string name="thread_detail_action_cancel_load">取消加载</string>
     <string name="thread_detail_offline_cache_notice">网络不可用，已显示本地缓存内容</string>
+    <string name="thread_detail_background_updated">已同步 %1$d 条新回复</string>
 </resources>

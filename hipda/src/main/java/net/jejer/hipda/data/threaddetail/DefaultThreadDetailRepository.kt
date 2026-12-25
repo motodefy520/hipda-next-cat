@@ -4,6 +4,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +12,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -62,6 +65,9 @@ class DefaultThreadDetailRepository internal constructor(
     private val readingPositionMutex = Mutex()
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val backgroundRefreshJobs = ConcurrentHashMap<String, Job>()
+    private val pendingRefreshSignals = ConcurrentHashMap<String, MutableSet<CompletableDeferred<Unit>>>()
+    private val lastBackgroundCheckAtMs = ConcurrentHashMap<String, Long>()
+    private val backgroundUpdates = MutableSharedFlow<ThreadBackgroundUpdate>(extraBufferCapacity = 32)
     private val prefetchJobs = ConcurrentHashMap<String, Job>()
     private val freshLoadTids = ConcurrentHashMap.newKeySet<String>()
 
@@ -516,21 +522,18 @@ class DefaultThreadDetailRepository internal constructor(
                 fromCache = true,
             )
             if (cachedResult is ThreadDetailLoadResult.Success) {
-                if (cacheAgeMs > ThreadPageHtmlCacheStore.FRESH_TTL_MS) {
-                    scheduleBackgroundRefresh(
-                        tid = cachedTid,
-                        key = cacheKey,
-                        relativePath = relativePath,
-                        forumServer = forumServer,
-                        tidHint = tidHint,
-                        filter = filter,
-                        knownThreadAuthorId = knownThreadAuthorId,
-                        fallbackOpAuthor = fallbackOpAuthor,
-                        targetPostId = targetPostId,
-                        forumName = forumName,
-                        requireAuth = requireAuth,
-                    )
-                }
+                // Always check for updates in the background while showing the cached page first.
+                // The refresh itself is single-flight and rate-limited by a short cooldown.
+                scheduleBackgroundRefresh(
+                    tid = cachedTid,
+                    key = cacheKey,
+                    page = cachedResult.page.page,
+                    relativePath = relativePath,
+                    forumServer = forumServer,
+                    tidHint = tidHint,
+                    filter = filter,
+                    requireAuth = requireAuth,
+                )
                 return cachedResult
             }
         }
@@ -652,45 +655,111 @@ class DefaultThreadDetailRepository internal constructor(
         )
     }
 
+    override fun observeBackgroundUpdates(): Flow<ThreadBackgroundUpdate> = backgroundUpdates.asSharedFlow()
+
+    override suspend fun awaitBackgroundRefresh(tid: String) {
+        val signals = synchronized(pendingRefreshSignals) {
+            pendingRefreshSignals[tid]?.toList().orEmpty()
+        }
+        signals.forEach { it.await() }
+    }
+
+    private fun registerRefreshSignal(tid: String): CompletableDeferred<Unit> {
+        val signal = CompletableDeferred<Unit>()
+        synchronized(pendingRefreshSignals) {
+            pendingRefreshSignals.getOrPut(tid) { HashSet() }.add(signal)
+        }
+        return signal
+    }
+
+    private fun completeRefreshSignal(tid: String, signal: CompletableDeferred<Unit>) {
+        synchronized(pendingRefreshSignals) {
+            pendingRefreshSignals[tid]?.let { signals ->
+                signals.remove(signal)
+                if (signals.isEmpty()) pendingRefreshSignals.remove(tid)
+            }
+        }
+        signal.complete(Unit)
+    }
+
+    /**
+     * Checks a cached page in the background without touching the visible UI.
+     * A 64-bit FNV-1a fingerprint skips Jsoup parsing completely when the HTML is unchanged;
+     * otherwise floors are diffed by `postId` so the open page can merge only what changed.
+     */
     private fun scheduleBackgroundRefresh(
         tid: String,
         key: String,
+        page: Int,
         relativePath: String,
         forumServer: String,
         tidHint: String?,
         filter: ThreadDetailFilter,
-        knownThreadAuthorId: String?,
-        fallbackOpAuthor: String?,
-        targetPostId: String?,
-        forumName: String?,
         requireAuth: Boolean,
     ) {
         val cache = pageHtmlCache ?: return
         if (backgroundRefreshJobs.containsKey(key)) return
+        val signal = registerRefreshSignal(tid)
         val job = backgroundScope.launch(start = CoroutineStart.LAZY) {
             try {
+                val cachedEntry = cache.get(tid, key) ?: return@launch
+                val lastCheck = lastBackgroundCheckAtMs[key] ?: 0L
+                val now = clock()
+                if (now - lastCheck < BACKGROUND_CHECK_COOLDOWN_MS) return@launch
+                lastBackgroundCheckAtMs[key] = now
                 val response = forumHttpClient.getHtml(
                     relativePath = relativePath,
                     priority = AccessPriority.BackgroundSilent,
                     requireAuth = requireAuth,
                 )
+                if (ThreadPageDiff.htmlFingerprint(response.html) ==
+                    ThreadPageDiff.htmlFingerprint(cachedEntry.html)
+                ) {
+                    backgroundUpdates.tryEmit(
+                        ThreadBackgroundUpdate(tid = tid, page = page, filter = filter, hasChanges = false),
+                    )
+                    return@launch
+                }
+                val forumBaseUrl = deriveForumBaseUrl(forumServer)
+                val avatarBaseUrl = deriveAvatarBaseUrl(forumBaseUrl)
+                val resolvedTid = tidHint ?: extractTidFromUrl(response.url) ?: tid
                 val doc = Jsoup.parse(response.html)
                 val parsed = ThreadDetailParser.parse(
                     doc = doc,
-                    tid = tidHint ?: extractTidFromUrl(response.url) ?: tid,
-                    avatarBaseUrl = deriveAvatarBaseUrl(deriveForumBaseUrl(forumServer)),
-                    forumBaseUrl = deriveForumBaseUrl(forumServer),
+                    tid = resolvedTid,
+                    avatarBaseUrl = avatarBaseUrl,
+                    forumBaseUrl = forumBaseUrl,
                 )
                 if (parsed.hasPostList && parsed.meta.errorMessage == null) {
+                    val previous = ThreadDetailParser.parse(
+                        doc = Jsoup.parse(cachedEntry.html),
+                        tid = resolvedTid,
+                        avatarBaseUrl = avatarBaseUrl,
+                        forumBaseUrl = forumBaseUrl,
+                    )
+                    val diff = ThreadPageDiff.diffFloors(previous.floors, parsed.floors)
                     cache.put(tid, key, response.html, response.url, clock())
+                    backgroundUpdates.tryEmit(
+                        ThreadBackgroundUpdate(
+                            tid = tid,
+                            page = parsed.page,
+                            filter = filter,
+                            addedFloors = diff.added,
+                            updatedFloors = diff.updated,
+                            newLastPage = parsed.lastPage,
+                            hasChanges = diff.hasChanges,
+                        ),
+                    )
                 }
             } catch (_: Exception) {
                 // Best-effort refresh: cached content remains usable.
             } finally {
                 backgroundRefreshJobs.remove(key, coroutineContext[Job])
+                completeRefreshSignal(tid, signal)
             }
         }
-        if (backgroundRefreshJobs.putIfAbsent(key, job) == null) job.start() else job.cancel()
+        if (backgroundRefreshJobs.putIfAbsent(key, job) == null) job.start()
+        else completeRefreshSignal(tid, signal)
     }
 
     private fun schedulePrefetchNextPage(
@@ -978,6 +1047,8 @@ class DefaultThreadDetailRepository internal constructor(
 
     companion object {
         const val DEFAULT_MAX_BROWSE_HISTORY: Int = 500
+        /** Minimum gap between two silent background checks of the same cached page. */
+        const val BACKGROUND_CHECK_COOLDOWN_MS: Long = 30_000L
 
         private const val POST_LIST_SELECTOR = "div#wrap div#postlist"
         private const val LAST_POST_PATH_PREFIX = "redirect.php?goto=lastpost&from=fastpost&tid="

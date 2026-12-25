@@ -11,13 +11,16 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Serial background warm-up of thread page 1 into [ThreadPageHtmlCache].
  *
  * - Launch: first [ThreadWarmCacheSelection.INITIAL_LIMIT] non-sticky threads of the current list.
- * - While reading: the next [ThreadWarmCacheSelection.FOLLOWING_LIMIT] non-sticky threads.
- * - Threads already present in the page cache are skipped with zero network requests.
+ * - While reading: waits for the opened thread's silent refresh to finish, then warms
+ *   [ThreadWarmCacheSelection.AROUND_LIMIT] non-sticky threads before and after it.
+ * - Threads already present in the page cache are skipped with zero network requests, even when
+ *   their cached content is stale; stale pages are only refreshed when the user opens them.
  * - Runs on any network (Wi-Fi / mobile data / data saver), one request at a time with a small gap,
  *   so foreground taps and list scrolling never compete for bandwidth.
  */
@@ -48,9 +51,27 @@ class ThreadWarmCacheController internal constructor(
         enqueue(ThreadWarmCacheSelection.initialTids(items), delayFirst = true)
     }
 
-    /** Called when the user opens [currentTid]; warms the threads listed after it. */
-    fun warmFollowing(items: List<WarmCacheCandidate>, currentTid: String) {
-        enqueue(ThreadWarmCacheSelection.followingTids(items, currentTid), delayFirst = false)
+    /**
+     * Called when the user opens [currentTid]. Waits for the opened thread's background refresh
+     * (bounded by [REFRESH_WAIT_TIMEOUT_MS]) before queueing the threads around it, so neighbour
+     * warm-up never competes with refreshing the thread being read.
+     */
+    fun warmAround(items: List<WarmCacheCandidate>, currentTid: String) {
+        val tids = ThreadWarmCacheSelection.aroundTids(items, currentTid)
+        if (tids.isEmpty()) return
+        scope.launch {
+            // Give the detail loader a brief moment to register its in-flight refresh signal
+            // before we await it, avoiding a race where warm-up starts concurrently.
+            delay(REFRESH_SIGNAL_GRACE_MS)
+            try {
+                withTimeoutOrNull(REFRESH_WAIT_TIMEOUT_MS) {
+                    threadDetailRepository.awaitBackgroundRefresh(currentTid)
+                }
+            } catch (_: Exception) {
+                // Proceed with warm-up even if waiting was interrupted.
+            }
+            enqueue(tids, delayFirst = false)
+        }
     }
 
     /** Cancels pending warm-ups and forgets per-session state (e.g. account switch). */
@@ -158,5 +179,7 @@ class ThreadWarmCacheController internal constructor(
         internal const val ITEM_GAP_MS: Long = 350L
         internal const val FAILED_RETRY_COOLDOWN_MS: Long = 120_000L
         internal const val MAX_CONSECUTIVE_FAILURES: Int = 2
+        internal const val REFRESH_WAIT_TIMEOUT_MS: Long = 30_000L
+        internal const val REFRESH_SIGNAL_GRACE_MS: Long = 200L
     }
 }
