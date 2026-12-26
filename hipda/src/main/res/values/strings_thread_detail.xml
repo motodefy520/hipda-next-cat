@@ -108,6 +108,10 @@
     <string name="thread_detail_ocr_translating">正在翻译…</string>
     <string name="thread_detail_ocr_translation_unavailable">译文暂不可用</string>
 
+    <!-- 帖子内嵌视频 -->
+    <string name="thread_detail_video_load_failed">视频加载失败，点击在浏览器打开</string>
+    <string name="thread_detail_video_player_desc">%1$s 内嵌视频播放器</string>
+
     <!-- 发给 Muse（全帖导出与草稿回填） -->
     <string name="thread_detail_menu_send_to_muse">发给 Muse</string>
     <string name="thread_detail_muse_task_title">把全帖发给 Muse 做什么？</string>

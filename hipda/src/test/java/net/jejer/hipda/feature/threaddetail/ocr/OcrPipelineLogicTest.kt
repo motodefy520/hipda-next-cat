@@ -57,18 +57,33 @@ class OcrPipelineLogicTest {
     }
 
     @Test
-    fun parseBilibiliParagraphs_splitsOriginalAndTranslation() {
-        val outcome = CloudOcrServices.parseBilibiliParagraphs("Hello world\n\n你好世界")
-        assertEquals("Hello world", outcome.original)
-        assertEquals("你好世界", outcome.translation)
-        assertFalse(outcome.translationUnavailable)
-        val single = CloudOcrServices.parseBilibiliParagraphs("这是一段中文")
-        assertEquals("这是一段中文", single.original)
-        assertNull(single.translation)
-        assertFalse("中文 OCR 结果直接显示，不提示译文不可用", single.translationUnavailable)
-        val chineseWithSecondParagraph = CloudOcrServices.parseBilibiliParagraphs("这是一段中文\n\n这也是一段中文译文")
-        assertEquals("这是一段中文", chineseWithSecondParagraph.original)
-        assertNull("OCR 原文是中文时不得附带译文", chineseWithSecondParagraph.translation)
-        assertFalse(chineseWithSecondParagraph.translationUnavailable)
+    fun parseBilibiliOcrContent_flattensParagraphsWithSixSpacesAndNoNewlines() {
+        assertEquals("Hello world      你好世界", CloudOcrServices.parseBilibiliOcrContent("Hello world\n\n你好世界"))
+        assertEquals("这是一段中文", CloudOcrServices.parseBilibiliOcrContent("这是一段中文"))
+        assertEquals("First line second line", CloudOcrServices.parseBilibiliOcrContent("First line\nsecond line"))
+    }
+
+    @Test
+    fun ocrNeedsTranslation_front20CharactersRule() {
+        // 简体/繁体中文、数字、常见符号与空白：不需要翻译
+        assertFalse(ocrNeedsTranslation("这是一段简体中文说明 2026-12-26 19:49，价格 ¥99.00！"))
+        assertFalse(ocrNeedsTranslation("這是一段繁體中文說明文字"))
+        assertFalse(ocrNeedsTranslation("1234567890 ！@#￥%……&*（）——+{}"))
+        assertFalse(ocrNeedsTranslation("中文 😀👍 表情符号"))
+        // 外文（拉丁/日文假名/韩文等）出现在前 20 个有效字符内：需要翻译
+        assertTrue(ocrNeedsTranslation("Hello world, this is an English sentence."))
+        assertTrue(ocrNeedsTranslation("こんにちは、日本語のテキストです"))
+        assertTrue(ocrNeedsTranslation("日本語の漢字が多い文章、これは翻訳が必要です"))
+        assertTrue(ocrNeedsTranslation("안녕하세요 한국어 문장입니다"))
+        assertTrue(ocrNeedsTranslation("iPhone 16 Pro 使用体验"))
+        // URL / 邮箱不参与判定
+        assertFalse(ocrNeedsTranslation("https://www.example.com/path/to/page"))
+        assertFalse(ocrNeedsTranslation("联系 test@example.com 获取"))
+        // 仅检查前 20 个有效字符：前 20 个全部为数字/符号时不触发
+        assertFalse(ocrNeedsTranslation("12345678901234567890 Hello"))
+        // 第 20 个字符开始出现外文字母则触发
+        assertTrue(ocrNeedsTranslation("1234567890123456789 Hello"))
+        // 忽略空白计数
+        assertTrue(ocrNeedsTranslation("1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 H"))
     }
 }

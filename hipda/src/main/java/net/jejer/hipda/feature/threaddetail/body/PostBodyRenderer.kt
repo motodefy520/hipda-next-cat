@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,7 +33,10 @@ import net.jejer.hipda.feature.common.SafeLinkPolicy
 import net.jejer.hipda.feature.threaddetail.interact.QuoteBlock
 import net.jejer.hipda.feature.threaddetail.media.LocalFloorImageIndex
 import net.jejer.hipda.feature.threaddetail.media.PostImageBlock
+import net.jejer.hipda.feature.threaddetail.media.PostVideoBlock
+import net.jejer.hipda.feature.threaddetail.media.extractVideoEmbeds
 import net.jejer.hipda.feature.threaddetail.media.hasValidGalleryViewerUrl
+import net.jejer.hipda.feature.threaddetail.media.isVideoOnlyTextBlock
 import net.jejer.hipda.feature.threaddetail.media.resolveImageUrls
 import net.jejer.hipda.feature.threaddetail.ocr.FloorOcrCache
 import net.jejer.hipda.feature.threaddetail.ocr.ImageOcrResultCard
@@ -176,7 +180,23 @@ fun PostBodyRenderer(
         var validImageIndex = 0
         for (block in blocks) {
             when (block) {
-                is ContentBlock.Text -> PostTextBlockView(block.spans, resolvedLinkHandler)
+                is ContentBlock.Text -> {
+                    val videos = remember(block) { extractVideoEmbeds(block.spans) }
+                    if (videos.isEmpty()) {
+                        PostTextBlockView(block.spans, resolvedLinkHandler)
+                    } else {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!isVideoOnlyTextBlock(block.spans)) {
+                                PostTextBlockView(block.spans, resolvedLinkHandler)
+                            }
+                            videos.forEach { video ->
+                                key(video.embedUrl) {
+                                    PostVideoBlock(video, onOpenExternal = resolvedLinkHandler)
+                                }
+                            }
+                        }
+                    }
+                }
                 is ContentBlock.Quote -> QuoteBlock(block, onJumpToFloor = onJumpToFloor, onLinkClick = resolvedLinkHandler)
                 is ContentBlock.GoToFloor -> PostGoToFloorBlockView(block, onJumpToFloor)
                 is ContentBlock.Image -> {

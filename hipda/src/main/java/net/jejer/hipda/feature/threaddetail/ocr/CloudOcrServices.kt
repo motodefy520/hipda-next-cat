@@ -36,11 +36,23 @@ data class SiliconFlowConfig(
     }
 }
 
-/** Result of a cloud OCR (+ optional translation) call. */
-data class CloudOcrOutcome(
-    val original: String = "",
+/** Backend that produced the OCR text; drives which translation service is used next. */
+internal enum class OcrBackend {
+    BILIBILI,
+    OCR_SPACE,
+    SILICONFLOW,
+}
+
+/** Result of the OCR-only stage: recognized text + backend that succeeded. */
+internal data class CloudOcrRecognition(
+    val original: String,
+    val backend: OcrBackend,
+)
+
+/** Result of the translation-only stage. */
+internal data class CloudTranslation(
     val translation: String? = null,
-    val translationUnavailable: Boolean = false,
+    val unavailable: Boolean = false,
 )
 
 /** Delimiter between distinct text blocks: exactly six ASCII spaces, never a newline. */
@@ -55,38 +67,77 @@ fun formatOcrBlocks(blocks: Collection<String?>): String = blocks
     .joinToString(OCR_BLOCK_SEPARATOR)
 
 /**
- * Keyless cloud OCR + translation pipeline with automatic fallback:
- * 1. Bilibili Index-Translate-9B (native vision, OCR + translation in one request)
- * 2. OCR.space (OCR) + fanyi.baidu.com/transapi (translation when non-Chinese)
- * 3. SiliconFlow PaddleOCR-VL-1.5 (OCR) + Hunyuan-MT-7B (translation), requires user API key
+ * Keyless cloud OCR + translation pipeline with automatic fallback, split into two stages so the
+ * UI can display the recognized text immediately and append the translation afterwards:
+ * Stage 1 (OCR): Bilibili Index-Translate-9B → OCR.space → SiliconFlow PaddleOCR-VL-1.5
+ * Stage 2 (translation, only when front-20-chars language check asks for it): backend-appropriate
+ * Bilibili text translate / Baidu transapi / SiliconFlow Hunyuan-MT-7B.
  */
 internal class CloudOcrServices(
     private val httpClient: OkHttpClient = DEFAULT_CLIENT,
 ) {
-    suspend fun recognizeAndTranslate(
+    /** OCR-only stage with automatic fallback chain. */
+    suspend fun recognize(
         bitmap: Bitmap,
         provider: OcrServiceProvider,
         siliconFlowConfig: SiliconFlowConfig,
-    ): CloudOcrOutcome? = when (provider) {
+    ): CloudOcrRecognition? = when (provider) {
         OcrServiceProvider.BILIBILI -> {
-            val primary = runCatching { bilibiliIndexTranslate(bitmap) }.getOrNull()
-            if (primary != null) primary
-            else {
-                val fallback1 = runCatching { ocrSpaceAndBaidu(bitmap, siliconFlowConfig.ocrSpaceKey) }.getOrNull()
-                if (fallback1 != null) fallback1
-                else if (siliconFlowConfig.apiKey.isNotBlank()) {
-                    runCatching { siliconFlow(bitmap, siliconFlowConfig) }.getOrNull()
+            val primary = runCatching { bilibiliOcr(bitmap) }.getOrNull()?.takeIf { it.isNotBlank() }
+            if (primary != null) {
+                CloudOcrRecognition(primary, OcrBackend.BILIBILI)
+            } else {
+                val fallback1 = runCatching { ocrSpaceOcr(bitmap, siliconFlowConfig.ocrSpaceKey) }
+                    .getOrNull()?.takeIf { it.isNotBlank() }
+                if (fallback1 != null) {
+                    CloudOcrRecognition(fallback1, OcrBackend.OCR_SPACE)
+                } else if (siliconFlowConfig.apiKey.isNotBlank()) {
+                    runCatching { siliconFlowOcr(bitmap, siliconFlowConfig) }
+                        .getOrNull()?.takeIf { it.isNotBlank() }
+                        ?.let { CloudOcrRecognition(it, OcrBackend.SILICONFLOW) }
                 } else null
             }
         }
-        OcrServiceProvider.OCR_SPACE_BAIDU -> runCatching { ocrSpaceAndBaidu(bitmap, siliconFlowConfig.ocrSpaceKey) }.getOrNull()
+        OcrServiceProvider.OCR_SPACE_BAIDU -> runCatching { ocrSpaceOcr(bitmap, siliconFlowConfig.ocrSpaceKey) }
+            .getOrNull()?.takeIf { it.isNotBlank() }
+            ?.let { CloudOcrRecognition(it, OcrBackend.OCR_SPACE) }
         OcrServiceProvider.SILICONFLOW -> if (siliconFlowConfig.apiKey.isNotBlank()) {
-            runCatching { siliconFlow(bitmap, siliconFlowConfig) }.getOrNull()
+            runCatching { siliconFlowOcr(bitmap, siliconFlowConfig) }
+                .getOrNull()?.takeIf { it.isNotBlank() }
+                ?.let { CloudOcrRecognition(it, OcrBackend.SILICONFLOW) }
         } else null
     }
 
-    /** Bilibili free public API: 9B native vision outputs original + Chinese translation in two paragraphs. */
-    internal fun bilibiliIndexTranslate(bitmap: Bitmap): CloudOcrOutcome {
+    /** Translation-only stage; picks provider chain according to the backend that performed OCR. */
+    suspend fun translate(
+        original: String,
+        backend: OcrBackend,
+        siliconFlowConfig: SiliconFlowConfig,
+    ): CloudTranslation {
+        if (original.isBlank()) return CloudTranslation(unavailable = true)
+        val candidates: List<suspend () -> String?> = when (backend) {
+            OcrBackend.BILIBILI -> listOf(
+                { runCatching { bilibiliTranslateText(original) }.getOrNull() },
+                { runCatching { baiduTranslate(original) }.getOrNull() },
+                { if (siliconFlowConfig.apiKey.isNotBlank()) runCatching { siliconFlowTranslateText(original, siliconFlowConfig) }.getOrNull() else null },
+            )
+            OcrBackend.OCR_SPACE -> listOf(
+                { runCatching { baiduTranslate(original) }.getOrNull() },
+                { if (siliconFlowConfig.apiKey.isNotBlank()) runCatching { siliconFlowTranslateText(original, siliconFlowConfig) }.getOrNull() else null },
+            )
+            OcrBackend.SILICONFLOW -> listOf(
+                { if (siliconFlowConfig.apiKey.isNotBlank()) runCatching { siliconFlowTranslateText(original, siliconFlowConfig) }.getOrNull() else null },
+            )
+        }
+        for (candidate in candidates) {
+            val translated = candidate()?.let { formatOcrBlocks(listOf(it)) }?.takeIf { it.isNotEmpty() && it != original }
+            if (translated != null) return CloudTranslation(translation = translated)
+        }
+        return CloudTranslation(unavailable = true)
+    }
+
+    /** Bilibili free public API (vision): OCR only, no translation, so text can be shown immediately. */
+    internal fun bilibiliOcr(bitmap: Bitmap): String {
         val body = buildJsonObject {
             put("model", BILIBILI_MODEL)
             put("temperature", 0.0)
@@ -98,7 +149,7 @@ internal class CloudOcrServices(
                     put("content", buildJsonArray {
                         add(buildJsonObject {
                             put("type", "text")
-                            put("text", BILIBILI_PROMPT)
+                            put("text", BILIBILI_OCR_PROMPT)
                         })
                         add(buildJsonObject {
                             put("type", "image_url")
@@ -108,19 +159,37 @@ internal class CloudOcrServices(
                 })
             })
         }.toString().toRequestBody(JSON_MEDIA)
-
-        val request = Request.Builder()
-            .url("https://index-translate.bilibili.com/v1/chat/completions")
-            .header("Content-Type", "application/json")
-            .header("User-Agent", BILIBILI_UA)
-            .post(body)
-            .build()
-        val content = extractChoiceContent(execute(request))
-        return parseBilibiliParagraphs(content)
+        return parseBilibiliOcrContent(execute(bilibiliRequest(body)))
     }
 
-    /** OCR.space (Engine 2) with user free key or `helloworld` fallback + Baidu translation for non-Chinese text. */
-    internal suspend fun ocrSpaceAndBaidu(bitmap: Bitmap, ocrSpaceKey: String = ""): CloudOcrOutcome {
+    /** Bilibili same model, text-only translation pass into Simplified Chinese. */
+    internal fun bilibiliTranslateText(original: String): String {
+        val body = buildJsonObject {
+            put("model", BILIBILI_MODEL)
+            put("temperature", 0.0)
+            put("max_tokens", 2048)
+            put("chat_template_kwargs", buildJsonObject { put("enable_thinking", false) })
+            put("messages", buildJsonArray {
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("content", "将以下文本翻译成简体中文，只输出译文，不要解释。\n\n$original")
+                })
+            })
+        }.toString().toRequestBody(JSON_MEDIA)
+        val translated = formatOcrBlocks(listOf(extractChoiceContent(execute(bilibiliRequest(body)))))
+        if (translated.isEmpty()) throw IllegalStateException("empty Bilibili translation")
+        return translated
+    }
+
+    private fun bilibiliRequest(body: okhttp3.RequestBody): Request = Request.Builder()
+        .url(BILIBILI_URL)
+        .header("Content-Type", "application/json")
+        .header("User-Agent", BILIBILI_UA)
+        .post(body)
+        .build()
+
+    /** OCR.space (Engine 2) with user free key or `helloworld` fallback — OCR only. */
+    internal fun ocrSpaceOcr(bitmap: Bitmap, ocrSpaceKey: String = ""): String {
         val jpeg = bitmap.toJpegBytes(MAX_UPLOAD_IMAGE_BYTES - 8_192)
         val effectiveKey = ocrSpaceKey.trim().ifEmpty { SiliconFlowConfig.DEFAULT_OCR_SPACE_KEY }
         val multipart = MultipartBody.Builder()
@@ -145,20 +214,18 @@ internal class CloudOcrServices(
             .mapNotNull { (it as? JsonObject)?.get("ParsedText")?.jsonPrimitiveOrNull()?.content }
         val original = formatOcrBlocks(blocks)
         if (original.isEmpty()) throw IllegalStateException("empty OCR.space result")
-        return translateIfNeeded(original, OnlineTranslator(TranslationService.BAIDU, httpClient))
+        return original
     }
 
-    /** SiliconFlow PaddleOCR-VL-1.5 + Hunyuan-MT-7B with editable model IDs and user API key. */
-    internal fun siliconFlow(bitmap: Bitmap, config: SiliconFlowConfig): CloudOcrOutcome {
+    /** SiliconFlow PaddleOCR-VL-1.5 — OCR only. */
+    internal fun siliconFlowOcr(bitmap: Bitmap, config: SiliconFlowConfig): String {
         val key = config.apiKey.trim()
         if (key.isEmpty()) throw IllegalStateException("missing SiliconFlow API key")
         val ocrModel = config.ocrModel.trim().ifEmpty { SiliconFlowConfig.DEFAULT_OCR_MODEL }
-        val translateModel = config.translateModel.trim().ifEmpty { SiliconFlowConfig.DEFAULT_TRANSLATE_MODEL }
-
         val ocrBody = buildSiliconFlowBody(ocrModel, buildJsonArray {
             add(buildJsonObject {
                 put("type", "text")
-                put("text", "提取图片中的全部文字，按阅读顺序输出，不要解释。")
+                put("text", "只原样提取图片中的全部文字，按阅读顺序输出。不要翻译，不要解释。")
             })
             add(buildJsonObject {
                 put("type", "image_url")
@@ -172,8 +239,14 @@ internal class CloudOcrServices(
             .build()
         val original = formatOcrBlocks(listOf(extractChoiceContent(execute(ocrRequest))))
         if (original.isEmpty()) throw IllegalStateException("empty SiliconFlow OCR result")
+        return original
+    }
 
-        if (isChineseText(original)) return CloudOcrOutcome(original = original)
+    /** SiliconFlow Hunyuan-MT-7B — translation only. */
+    internal fun siliconFlowTranslateText(original: String, config: SiliconFlowConfig): String {
+        val key = config.apiKey.trim()
+        if (key.isEmpty()) throw IllegalStateException("missing SiliconFlow API key")
+        val translateModel = config.translateModel.trim().ifEmpty { SiliconFlowConfig.DEFAULT_TRANSLATE_MODEL }
         val translateBody = buildSiliconFlowBody(translateModel, buildJsonArray {
             add(buildJsonObject {
                 put("type", "text")
@@ -185,14 +258,16 @@ internal class CloudOcrServices(
             .header("Authorization", "Bearer $key")
             .post(translateBody)
             .build()
-        val translated = runCatching { extractChoiceContent(execute(translateRequest)) }
-            .getOrNull()?.let { formatOcrBlocks(listOf(it)) }
-        return CloudOcrOutcome(
-            original = original,
-            translation = translated?.takeIf { it.isNotEmpty() },
-            translationUnavailable = translated.isNullOrEmpty(),
-        )
+        val translated = formatOcrBlocks(listOf(extractChoiceContent(execute(translateRequest))))
+        if (translated.isEmpty()) throw IllegalStateException("empty SiliconFlow translation")
+        return translated
     }
+
+    private suspend fun baiduTranslate(original: String): String? =
+        when (val outcome = OnlineTranslator(TranslationService.BAIDU, httpClient).translate(original)) {
+            is TranslationOutcome.Success -> formatOcrBlocks(listOf(outcome.text))
+            TranslationOutcome.Unavailable -> null
+        }
 
     private fun buildSiliconFlowBody(model: String, content: JsonArray) = buildJsonObject {
         put("model", model)
@@ -202,20 +277,6 @@ internal class CloudOcrServices(
             add(buildJsonObject { put("role", "user"); put("content", content) })
         })
     }.toString().toRequestBody(JSON_MEDIA)
-
-    private suspend fun translateIfNeeded(original: String, translator: OnlineTranslator): CloudOcrOutcome {
-        if (isChineseText(original)) return CloudOcrOutcome(original = original)
-        return when (val outcome = translator.translate(original)) {
-            is TranslationOutcome.Success -> CloudOcrOutcome(
-                original = original,
-                translation = formatOcrBlocks(listOf(outcome.text)),
-            )
-            TranslationOutcome.Unavailable -> CloudOcrOutcome(
-                original = original,
-                translationUnavailable = true,
-            )
-        }
-    }
 
     private fun execute(request: Request): String {
         httpClient.newCall(request).execute().use { response ->
@@ -227,8 +288,9 @@ internal class CloudOcrServices(
     companion object {
         private const val BILIBILI_MODEL = "Index-Translate-9B"
         private const val BILIBILI_UA = "Index-Translate-Client/1.0"
-        private const val BILIBILI_PROMPT =
-            "先原样输出图片中的文字，再翻译成中文。输出两段，第一段原文，第二段译文，不要解释。"
+        private const val BILIBILI_URL = "https://index-translate.bilibili.com/v1/chat/completions"
+        private const val BILIBILI_OCR_PROMPT =
+            "只原样提取图片中的全部文字，按阅读顺序输出。不要翻译，不要解释，不要补充。"
         private const val OCR_SPACE_PUBLIC_KEY = SiliconFlowConfig.DEFAULT_OCR_SPACE_KEY
         private const val SILICONFLOW_URL = "https://api.siliconflow.cn/v1/chat/completions"
         private const val MAX_IMAGE_LONG_EDGE = 1600
@@ -267,23 +329,12 @@ internal class CloudOcrServices(
                 }.trim()
         }
 
-        /**
-         * First paragraph is the verbatim OCR text; remaining paragraphs are the Chinese translation.
-         * When the OCR text itself is already Chinese, translation is skipped and only the original is returned.
-         */
-        internal fun parseBilibiliParagraphs(content: String): CloudOcrOutcome {
-            val paragraphs = content.split(Regex("\\n\\s*\\n"))
-                .map { it.replace('\r', ' ').replace('\n', ' ').trim() }
-                .filter { it.isNotEmpty() }
-            val original = formatOcrBlocks(paragraphs.take(1))
+        /** Flatten the OCR-only Bilibili response: paragraphs join with six spaces, no line breaks. */
+        internal fun parseBilibiliOcrContent(content: String): String {
+            val paragraphs = content.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
+            val original = formatOcrBlocks(paragraphs.ifEmpty { listOf(content) })
             if (original.isEmpty()) throw IllegalStateException("empty Bilibili OCR result")
-            if (isChineseText(original)) return CloudOcrOutcome(original = original)
-            val translation = formatOcrBlocks(paragraphs.drop(1)).takeIf { it.isNotEmpty() }
-            return CloudOcrOutcome(
-                original = original,
-                translation = translation,
-                translationUnavailable = translation == null,
-            )
+            return original
         }
 
         /**

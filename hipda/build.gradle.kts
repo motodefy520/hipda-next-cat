@@ -38,8 +38,8 @@ android {
         applicationId = "net.jejer.hipda.next.cat"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 607
-        versionName = "0.6.7"
+        versionCode = 608
+        versionName = "0.6.8"
         buildConfigField("boolean", "IS_MAGIC_V_BUILD", isMagicVBuild.toString())
         resValue("integer", "shell_three_pane_width_breakpoint_dp", if (isMagicVBuild) "540" else "680")
         resValue("integer", "shell_sidebar_collapsed_width_breakpoint_dp", if (isMagicVBuild) "540" else "600")

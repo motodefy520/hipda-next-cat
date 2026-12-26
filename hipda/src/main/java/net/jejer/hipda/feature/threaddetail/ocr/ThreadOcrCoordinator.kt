@@ -49,7 +49,7 @@ class ThreadOcrCoordinator private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val services = CloudOcrServices()
     private val configStore = createSiliconFlowConfigStore(appContext, TinkAeadProvider(appContext))
-    // v3: cloud results include both original and translated text, joined without hard line breaks.
+    // v3: cloud results include both original and translated text (displayed on separate lines).
     private val cache = FloorOcrCache(File(appContext.filesDir, "floor_ocr_cache_v3.json"))
     private val workScope = CoroutineScope(SupervisorJob() + Executors.newSingleThreadExecutor { r ->
         Thread(r, "hipda-ocr").apply { isDaemon = true }
@@ -112,28 +112,55 @@ class ThreadOcrCoordinator private constructor(context: Context) {
                 }
                 val activeProvider = provider
                 val activeConfig = _siliconFlowConfig.value
-                val outcome = runCatching {
-                    services.recognizeAndTranslate(source, activeProvider, activeConfig)
+                val recognition = runCatching {
+                    services.recognize(source, activeProvider, activeConfig)
                 }.getOrNull()
-                if (outcome == null || outcome.original.isBlank()) {
+                val original = recognition?.original.orEmpty()
+                if (recognition == null || original.isBlank()) {
                     publish(key, FloorOcrResult(noText = true))
                     return@launch
                 }
+                val needsTranslation = ocrNeedsTranslation(original)
+                // Stage 1 result is published immediately (before translation starts).
+                publish(
+                    key,
+                    FloorOcrResult(
+                        original = original,
+                        translating = needsTranslation,
+                    ),
+                )
+                if (!needsTranslation) {
+                    cache.put(
+                        ocrCacheKeyFor(key, activeProvider, activeConfig),
+                        CachedOcrEntry(
+                            original = original,
+                            translationUnavailable = false,
+                            updatedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                    return@launch
+                }
+                val translationResult = runCatching {
+                    services.translate(original, recognition.backend, activeConfig)
+                }.getOrNull()
+                val translation = translationResult?.translation?.takeIf { it.isNotBlank() }
+                val unavailable = translation == null
                 cache.put(
                     ocrCacheKeyFor(key, activeProvider, activeConfig),
                     CachedOcrEntry(
-                        original = outcome.original,
-                        translation = outcome.translation,
-                        translationUnavailable = outcome.translationUnavailable,
+                        original = original,
+                        translation = translation,
+                        translationUnavailable = unavailable,
                         updatedAt = System.currentTimeMillis(),
                     ),
                 )
                 publish(
                     key,
                     FloorOcrResult(
-                        original = outcome.original,
-                        translation = outcome.translation,
-                        translationUnavailable = outcome.translationUnavailable,
+                        original = original,
+                        translation = translation,
+                        translationUnavailable = unavailable,
+                        translating = false,
                     ),
                 )
             } finally {
