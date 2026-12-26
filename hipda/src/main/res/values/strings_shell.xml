@@ -40,4 +40,5 @@
     <string name="shell_empty_select_thread">选一篇帖子开始阅读</string>
     <string name="shell_empty_select_sms">选一条短消息开始查看</string>
     <string name="shell_empty_select_notify">选一条提醒查看对应帖子</string>
+    <string name="shell_empty_triple_tap_hint">快速三连击切换左右方向</string>
 </resources>

@@ -291,6 +291,7 @@ internal fun HiNavigationSidebarModalOverlay(
     onManageForumsClick: () -> Unit,
     modifier: Modifier = Modifier,
     controller: SidebarModalDragController = rememberSidebarModalDragController(initialOpen = visible),
+    mirrorToRight: Boolean = false,
 ) {
     // 仅在抽屉打开时挂载并以 visible 为 key 重新注册，确保每次展开均位于 OnBackPressedDispatcher LIFO 栈顶（浮层 > 位置栈 > 宿主返回）
     if (visible) {
@@ -315,14 +316,20 @@ internal fun HiNavigationSidebarModalOverlay(
 
     if (!isMounted) return
 
-    val dragState = rememberDraggableState { delta -> controller.dragDismissBy(delta / sheetWidthPx) }
+    // 右手模式镜像：抽屉贴靠屏幕右侧、从右滑入/滑出，向右拖拽关闭；打开手势仍为屏幕内左→右滑。
+    val drawerShape = if (mirrorToRight) RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp) else SidebarModalShape
+    val dragState = rememberDraggableState { delta ->
+        val directedDelta = if (mirrorToRight) -delta else delta
+        controller.dragDismissBy(directedDelta / sheetWidthPx)
+    }
     val dismissModifier = Modifier.draggable(
         state = dragState,
         orientation = Orientation.Horizontal,
         enabled = visible,
         onDragStopped = { velocity ->
-            val dismiss = controller.progress < 1f - SidebarModalDismissDragFraction || velocity < SidebarModalDismissVelocityPxPerSec
-            if (controller.finishDismissDrag(dismiss, reducedMotion, velocity / sheetWidthPx)) onDismiss()
+            val normalizedVelocity = if (mirrorToRight) -velocity else velocity
+            val dismiss = controller.progress < 1f - SidebarModalDismissDragFraction || normalizedVelocity < SidebarModalDismissVelocityPxPerSec
+            if (controller.finishDismissDrag(dismiss, reducedMotion, normalizedVelocity / sheetWidthPx)) onDismiss()
         },
     )
 
@@ -359,8 +366,10 @@ internal fun HiNavigationSidebarModalOverlay(
         HiCappedFontScale {
             Surface(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .graphicsLayer { translationX = -(1f - controller.progress) * sheetWidthPx }
+                    .align(if (mirrorToRight) Alignment.CenterEnd else Alignment.CenterStart)
+                    .graphicsLayer {
+                        translationX = (if (mirrorToRight) 1f else -1f) * (1f - controller.progress) * sheetWidthPx
+                    }
                     .testTag(HiShellTestTags.SidebarModalDrawer)
                     .width(SHELL_SIDEBAR_MODAL_WIDTH_DP.dp)
                     .fillMaxHeight()
@@ -373,7 +382,7 @@ internal fun HiNavigationSidebarModalOverlay(
                         isTraversalGroup = true
                         paneTitle = sidebarPaneTitle
                     },
-                shape = SidebarModalShape,
+                shape = drawerShape,
                 color = cs.surfaceContainerLow,
                 shadowElevation = 4.dp,
             ) {
@@ -397,7 +406,9 @@ internal fun HiNavigationSidebarModalOverlay(
                         onDismiss()
                         onManageForumsClick()
                     },
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.hiHorizontalSafeInsets.only(WindowInsetsSides.Start)),
+                    modifier = Modifier.windowInsetsPadding(
+                        WindowInsets.hiHorizontalSafeInsets.only(if (mirrorToRight) WindowInsetsSides.End else WindowInsetsSides.Start),
+                    ),
                 )
             }
         }

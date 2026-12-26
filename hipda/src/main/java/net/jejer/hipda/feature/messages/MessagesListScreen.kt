@@ -92,6 +92,17 @@ fun MessagesListScreen(
     val listBottomPadding = remember(contentPadding, layoutDir) {
         PaddingValues(start = contentPadding.calculateStartPadding(layoutDir), end = contentPadding.calculateEndPadding(layoutDir), bottom = contentPadding.calculateBottomPadding())
     }
+    // 顶栏（安全区 + 标题行 + 非侧栏态标签行）叠在列表上方：列表铺满整栏、首项从顶栏下方开始，滚动内容穿过玻璃顶栏供其采样模糊。
+    val topBarHeight = WindowInsets.hiTopSafeBar.asPaddingValues().calculateTopPadding() + TOP_BAR_ROW_HEIGHT +
+        if (!isSidebar) HI_HIGHLIGHTER_TAB_ROW_HEIGHT else 0.dp
+    val overlayPadding = remember(listBottomPadding, topBarHeight, layoutDir) {
+        PaddingValues(
+            start = listBottomPadding.calculateStartPadding(layoutDir),
+            top = topBarHeight + listBottomPadding.calculateTopPadding(),
+            end = listBottomPadding.calculateEndPadding(layoutDir),
+            bottom = listBottomPadding.calculateBottomPadding(),
+        )
+    }
     val cs = MaterialTheme.colorScheme
     val glassState = LocalPaneGlassState.current
     val topTitle = when {
@@ -119,14 +130,14 @@ fun MessagesListScreen(
             val compact = maxWidth < FORUM_COMPACT_ROW_WIDTH_THRESHOLD
             val dividerStartIndent = if (compact) 16.dp else 68.dp
             MessagePaneStateBox(
-                isEmpty, isLoading, hasLoadedOnce, error, uiState.challengeState, chFailure, emptyMsg, listBottomPadding,
-                { viewModel.refresh(target, it, forceFullLoad = true) }, onOpenLogin, skeleton = { MessagesListSkeleton(compact, listBottomPadding) },
+                isEmpty, isLoading, hasLoadedOnce, error, uiState.challengeState, chFailure, emptyMsg, overlayPadding,
+                { viewModel.refresh(target, it, forceFullLoad = true) }, onOpenLogin, skeleton = { MessagesListSkeleton(compact, overlayPadding) },
             ) {
                 PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = { viewModel.refresh(target) }, modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
                         state = tabState,
                         modifier = Modifier.fillMaxSize().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
-                        contentPadding = listBottomPadding,
+                        contentPadding = overlayPadding,
                     ) {
                         if (isNotify) {
                             items(uiState.notify.entries, key = { it.key }) { item ->
@@ -161,7 +172,14 @@ fun MessagesListScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize().background(cs.surface)) {
+    Box(modifier = modifier.fillMaxSize().background(cs.surface)) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (isSidebar) renderTab(activeEntry)
+            else AnimatedContent(
+                targetState = activeEntry, modifier = Modifier.fillMaxSize(), label = "MessagesTabContent",
+                transitionSpec = { (hiFadeIn(HiMotion.effectsDefault()) togetherWith hiFadeOut(HiMotion.exit(HiMotion.effectsDefault()))).using(null) },
+            ) { renderTab(it) }
+        }
         MessagesSolidTopBarFrame(
             title = topTitle, showBack = showBack, onBack = onBack, isScrolled = isScrolled,
             glassState = glassState,
@@ -211,14 +229,8 @@ fun MessagesListScreen(
                     }
                 }
             },
+            modifier = Modifier.align(Alignment.TopStart),
         )
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (isSidebar) renderTab(activeEntry)
-            else AnimatedContent(
-                targetState = activeEntry, modifier = Modifier.fillMaxSize(), label = "MessagesTabContent",
-                transitionSpec = { (hiFadeIn(HiMotion.effectsDefault()) togetherWith hiFadeOut(HiMotion.exit(HiMotion.effectsDefault()))).using(null) },
-            ) { renderTab(it) }
-        }
     }
 
     clearDialogTarget?.let { target ->
@@ -235,6 +247,7 @@ internal fun MessagesSolidTopBarFrame(
     onTitleClick: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, belowRow: @Composable ColumnScope.() -> Unit = {},
     sidebarMenu: RootSidebarMenuSpec? = null,
     glassState: HiGlassState? = null,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     val hasBack = showBack && onBack != null
@@ -267,7 +280,7 @@ internal fun MessagesSolidTopBarFrame(
     if (glassState != null) {
         HiGlassSurface(
             state = glassState,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             shape = androidx.compose.ui.graphics.RectangleShape,
             floating = false,
             style = HiGlassStyle.TopBar,
@@ -276,7 +289,7 @@ internal fun MessagesSolidTopBarFrame(
             barContent(Modifier.fillMaxWidth())
         }
     } else {
-        barContent(Modifier.fillMaxWidth().background(bgColor))
+        barContent(modifier.fillMaxWidth().background(bgColor))
     }
 }
 

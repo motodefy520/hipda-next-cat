@@ -583,6 +583,7 @@ fun HiAdaptiveShell(
                 onAccountClick = onAccountClick,
                 onManageForumsClick = onManageForumsClick,
                 controller = modalDragController,
+                mirrorToRight = mirrorPanesForRightHand,
             )
         }
     }
