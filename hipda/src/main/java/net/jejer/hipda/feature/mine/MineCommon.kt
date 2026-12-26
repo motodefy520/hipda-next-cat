@@ -171,17 +171,28 @@ internal fun MineSolidTopBar(
     leadingAction: (@Composable RowScope.() -> Unit)? = null,
     trailingAction: (@Composable RowScope.() -> Unit)? = null,
     bottomSlot: (@Composable ColumnScope.() -> Unit)? = null,
-) = HiSolidTopBar(
-    title = title,
-    isScrolled = isScrolled,
-    showBack = showBack,
-    onBack = onBack,
-    onScrollToTop = onScrollToTop,
-    leadingAction = leadingAction,
-    trailingAction = trailingAction,
-    bottomSlot = bottomSlot,
-    glassState = LocalPaneGlassState.current,
-)
+    modifier: Modifier = Modifier,
+) {
+    val sidebarMenu = LocalRootSidebarMenuSpec.current
+    val hasBack = showBack && onBack != null
+    val resolvedLeading: (@Composable RowScope.() -> Unit)? = leadingAction ?: if (!hasBack && sidebarMenu != null) {
+        { RootSidebarMenuButton(onClick = sidebarMenu.onOpenSidebar, unreadCount = sidebarMenu.unreadCount) }
+    } else {
+        null
+    }
+    HiSolidTopBar(
+        title = title,
+        isScrolled = isScrolled,
+        modifier = modifier,
+        showBack = showBack,
+        onBack = onBack,
+        onScrollToTop = onScrollToTop,
+        leadingAction = resolvedLeading,
+        trailingAction = trailingAction,
+        bottomSlot = bottomSlot,
+        glassState = LocalPaneGlassState.current,
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

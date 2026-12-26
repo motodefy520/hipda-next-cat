@@ -39,6 +39,21 @@ class OcrPipelineLogicTest {
     }
 
     @Test
+    fun ocrCacheKeyChangesWhenProviderOrSiliconFlowModelsChange() {
+        val baseConfig = SiliconFlowConfig(apiKey = "k", ocrModel = "ocr-a", translateModel = "mt-a")
+        val keyBilibili = ocrCacheKeyFor("img", net.jejer.hipda.data.settings.OcrServiceProvider.BILIBILI, baseConfig)
+        val keyOcrSpace = ocrCacheKeyFor("img", net.jejer.hipda.data.settings.OcrServiceProvider.OCR_SPACE_BAIDU, baseConfig)
+        val keySilicon = ocrCacheKeyFor("img", net.jejer.hipda.data.settings.OcrServiceProvider.SILICONFLOW, baseConfig)
+        assertFalse(keyBilibili == keyOcrSpace)
+        assertFalse(keyOcrSpace == keySilicon)
+        val changedModel = ocrCacheKeyFor("img", net.jejer.hipda.data.settings.OcrServiceProvider.SILICONFLOW, baseConfig.copy(ocrModel = "ocr-b"))
+        assertFalse(keySilicon == changedModel)
+        val changedTranslate = ocrCacheKeyFor("img", net.jejer.hipda.data.settings.OcrServiceProvider.SILICONFLOW, baseConfig.copy(translateModel = "mt-b"))
+        assertFalse(keySilicon == changedTranslate)
+        assertEquals(keySilicon, ocrCacheKeyFor("img", net.jejer.hipda.data.settings.OcrServiceProvider.SILICONFLOW, baseConfig))
+    }
+
+    @Test
     fun parseBilibiliParagraphs_splitsOriginalAndTranslation() {
         val outcome = CloudOcrServices.parseBilibiliParagraphs("Hello world\n\n你好世界")
         assertEquals("Hello world", outcome.original)

@@ -21,6 +21,7 @@ import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.forum.resolveThreadRowDividerStartIndent
 import net.jejer.hipda.feature.forum.resolveThreadRowZebraBackground
 import net.jejer.hipda.ui.designsystem.HiTheme
+import net.jejer.hipda.ui.designsystem.hiTopSafeBar
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.glass.LocalPaneGlassState
 import net.jejer.hipda.ui.designsystem.glass.hiGlassSource
@@ -69,60 +70,77 @@ internal fun BrowseHistoryScreenContent(
     val glassState = LocalPaneGlassState.current
     val deleteDesc = stringResource(R.string.mine_action_delete)
     val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
+    // 液态玻璃顶栏叠在列表之上（与「今日新帖」同一叠层结构）：列表自顶栏下方开始滚动进入玻璃采样区。
+    val topBarHeight = WindowInsets.hiTopSafeBar.asPaddingValues().calculateTopPadding() + 48.dp
+    val overlayLayoutDir = LocalLayoutDirection.current
+    val overlayPadding = remember(listBottomPadding, topBarHeight, overlayLayoutDir) {
+        PaddingValues(
+            start = listBottomPadding.calculateStartPadding(overlayLayoutDir),
+            top = topBarHeight + listBottomPadding.calculateTopPadding(),
+            end = listBottomPadding.calculateEndPadding(overlayLayoutDir),
+            bottom = listBottomPadding.calculateBottomPadding(),
+        )
+    }
 
-    Column(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
-        MineSolidTopBar(title, isScrolled, showBack, onBack, onScrollToTop = scrollToTop, trailingAction = if (uiState.items.isNotEmpty()) {
-            {
-                val clearInt = remember { MutableInteractionSource() }
-                TextButton(onClick = { vm?.clearAll() }, interactionSource = clearInt, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(clearInt)) {
-                    Text(stringResource(R.string.mine_action_clear_history))
-                }
-            }
-        } else null)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when {
-                uiState.isLoading && uiState.items.isEmpty() -> MineListSkeleton(listBottomPadding)
-                uiState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(listBottomPadding), Alignment.Center) { HiEmptyState(stringResource(R.string.mine_empty_history)) }
-                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val layoutDir = LocalLayoutDirection.current
-                    val rowWidth = (maxWidth - listBottomPadding.calculateStartPadding(layoutDir) - listBottomPadding.calculateEndPadding(layoutDir)).coerceAtLeast(0.dp)
-                    val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowWidth, allowAvatarLayout = false)
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
-                        contentPadding = listBottomPadding,
-                    ) {
-                        itemsIndexed(items = uiState.items, key = { _, it -> it.tid }) { index, item ->
-                            val formattedTime = remember(item.lastVisitedAt) { formatHistoryTimestamp(item.lastVisitedAt) }
-                            val navArgs = ThreadNavArgs(item.tid, item.title, item.fid.toIntOrNull() ?: 0, item.forumName.takeIf(String::isNotBlank), item.author.takeIf(String::isNotBlank))
-                            val rowBg = resolveThreadRowZebraBackground(cs, index, pureBlack = false, zebraEnabled = themeState.threadListZebra)
-                            Column(
-                                Modifier
-                                    .animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))
-                                    .fillMaxWidth()
-                                    .background(rowBg),
+    Box(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
+        when {
+            uiState.isLoading && uiState.items.isEmpty() -> MineListSkeleton(overlayPadding)
+            uiState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(overlayPadding), Alignment.Center) { HiEmptyState(stringResource(R.string.mine_empty_history)) }
+            else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                val layoutDir = LocalLayoutDirection.current
+                val rowWidth = (maxWidth - listBottomPadding.calculateStartPadding(layoutDir) - listBottomPadding.calculateEndPadding(layoutDir)).coerceAtLeast(0.dp)
+                val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowWidth, allowAvatarLayout = false)
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
+                    contentPadding = overlayPadding,
+                ) {
+                    itemsIndexed(items = uiState.items, key = { _, it -> it.tid }) { index, item ->
+                        val formattedTime = remember(item.lastVisitedAt) { formatHistoryTimestamp(item.lastVisitedAt) }
+                        val navArgs = ThreadNavArgs(item.tid, item.title, item.fid.toIntOrNull() ?: 0, item.forumName.takeIf(String::isNotBlank), item.author.takeIf(String::isNotBlank))
+                        val rowBg = resolveThreadRowZebraBackground(cs, index, pureBlack = false, zebraEnabled = themeState.threadListZebra)
+                        Column(
+                            Modifier
+                                .animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))
+                                .fillMaxWidth()
+                                .background(rowBg),
+                        ) {
+                            MineThreadRow(
+                                title = item.title,
+                                forumName = item.forumName,
+                                author = item.author,
+                                time = formattedTime,
+                                referenceDate = referenceDate,
+                                dismissDesc = deleteDesc,
+                                onDismiss = { vm?.deleteItem(item) },
+                                onLongClickLabel = openLastPageLabel,
+                                onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
+                                rowBackground = rowBg,
+                                availableWidth = rowWidth,
                             ) {
-                                MineThreadRow(
-                                    title = item.title,
-                                    forumName = item.forumName,
-                                    author = item.author,
-                                    time = formattedTime,
-                                    referenceDate = referenceDate,
-                                    dismissDesc = deleteDesc,
-                                    onDismiss = { vm?.deleteItem(item) },
-                                    onLongClickLabel = openLastPageLabel,
-                                    onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
-                                    rowBackground = rowBg,
-                                    availableWidth = rowWidth,
-                                ) {
-                                    onOpenThread(navArgs)
-                                }
-                                if (!themeState.threadListZebra) MineThreadDivider(dividerStartIndent)
+                                onOpenThread(navArgs)
                             }
+                            if (!themeState.threadListZebra) MineThreadDivider(dividerStartIndent)
                         }
                     }
                 }
             }
         }
+        MineSolidTopBar(
+            title = title,
+            isScrolled = isScrolled,
+            showBack = showBack,
+            onBack = onBack,
+            onScrollToTop = scrollToTop,
+            trailingAction = if (uiState.items.isNotEmpty()) {
+                {
+                    val clearInt = remember { MutableInteractionSource() }
+                    TextButton(onClick = { vm?.clearAll() }, interactionSource = clearInt, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(clearInt)) {
+                        Text(stringResource(R.string.mine_action_clear_history))
+                    }
+                }
+            } else null,
+            modifier = Modifier.align(Alignment.TopStart),
+        )
     }
 }

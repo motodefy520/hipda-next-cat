@@ -588,11 +588,13 @@ fun MultiPaneReadingContainer(
         var hadDetailContent by remember { mutableStateOf(branchAppState.hasDetailContent) }
         var lastGeometryKey by remember { mutableStateOf(Triple(paneLayout.contentWidthDp, paneLayout.middlePaneWidthDp, density.density)) }
         var lastPersistedKey by remember { mutableStateOf(persistedPaneSplit to persistedMiddleWidthDp) }
+        var lastSettingsFixed by remember { mutableStateOf(settingsTwoToThree) }
 
         val geometryKey = Triple(paneLayout.contentWidthDp, paneLayout.middlePaneWidthDp, density.density)
         val persistedKey = persistedPaneSplit to persistedMiddleWidthDp
+        val settingsFixedChanged = lastSettingsFixed != settingsTwoToThree
         val forceExpand = !branchAppState.hasDetailContent && (controller.widthPx < minExpandedPx - 0.5f || localActivePreset == PaneSplit.COLLAPSED)
-        val shouldSnap = forceExpand ||
+        val shouldSnap = forceExpand || settingsFixedChanged ||
             (lastGeometryKey != geometryKey && !controller.isGestureDragging) ||
             (lastPersistedKey != persistedKey && !controller.isGestureDragging && !controller.isAnimating)
         val displayedPreset = if (shouldSnap) {
@@ -603,6 +605,7 @@ fun MultiPaneReadingContainer(
         SideEffect {
             lastGeometryKey = geometryKey
             lastPersistedKey = persistedKey
+            lastSettingsFixed = settingsTwoToThree
             if (shouldSnap) {
                 localActivePreset = displayedPreset
                 controller.snapTo(targetMiddlePx)
@@ -683,7 +686,7 @@ fun MultiPaneReadingContainer(
                 .fillMaxSize()
                 .paneDividerDrag(
                     controller = controller,
-                    enabled = isActiveDestination && !branchAppState.isFullScreenReading && anchorsDp.isNotEmpty(),
+                    enabled = isActiveDestination && !branchAppState.isFullScreenReading && anchorsDp.isNotEmpty() && !settingsTwoToThree,
                     getReducedMotion = { latestReducedMotion },
                     getHasDetailContent = { latestHasDetail },
                     getDragRangeDp = { latestDragRangeDp },
@@ -755,24 +758,26 @@ fun MultiPaneReadingContainer(
                     active = controller.isGestureDragging || isDividerFocused,
                     modifier = Modifier.align(Alignment.CenterStart).offset { IntOffset(currentMiddlePx.roundToInt(), 0) },
                 )
-                PaneDividerHandle(
-                    anchorsDp = anchorsDp,
-                    currentWidthDp = currentMiddleDp.value,
-                    activePresetSplit = displayedPreset,
-                    isDragged = controller.isGestureDragging,
-                    visualLineOffsetPx = lineOffsetPx,
-                    onFocusedChanged = { isDividerFocused = it },
-                    onSelectSplit = { target ->
-                        if (autoFocusEnabledHere) autoFocusActive = false
-                        val targetDp = anchorsDp[target] ?: return@PaneDividerHandle
-                        val commit = latestOnSplitChange
-                        controller.animateTo(with(density) { targetDp.dp.toPx() }, reducedMotion) {
-                            localActivePreset = target
-                            commit(target)
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.CenterStart).offset { IntOffset(handleOffsetPx, 0) },
-                )
+                if (!settingsTwoToThree) {
+                    PaneDividerHandle(
+                        anchorsDp = anchorsDp,
+                        currentWidthDp = currentMiddleDp.value,
+                        activePresetSplit = displayedPreset,
+                        isDragged = controller.isGestureDragging,
+                        visualLineOffsetPx = lineOffsetPx,
+                        onFocusedChanged = { isDividerFocused = it },
+                        onSelectSplit = { target ->
+                            if (autoFocusEnabledHere) autoFocusActive = false
+                            val targetDp = anchorsDp[target] ?: return@PaneDividerHandle
+                            val commit = latestOnSplitChange
+                            controller.animateTo(with(density) { targetDp.dp.toPx() }, reducedMotion) {
+                                localActivePreset = target
+                                commit(target)
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.CenterStart).offset { IntOffset(handleOffsetPx, 0) },
+                    )
+                }
             }
         }
         return
