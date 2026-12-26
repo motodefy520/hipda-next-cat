@@ -84,6 +84,7 @@ import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.glass.HiGlassState
+import net.jejer.hipda.ui.designsystem.glass.LocalPaneGlassState
 import net.jejer.hipda.ui.designsystem.glass.LocalHiGlassSuspended
 import net.jejer.hipda.ui.designsystem.glass.hiGlassSource
 import net.jejer.hipda.ui.designsystem.glass.rememberHiGlassState
@@ -305,6 +306,7 @@ fun MultiPaneReadingContainer(
     val density = LocalDensity.current
     val reducedMotion = HiTheme.isReducedMotion
     val middleGlassState = rememberHiGlassState()
+    val rightPaneGlassState = rememberHiGlassState()
     val isActiveDestination = destination == appState.selectedDestination
     val saveableStateHolder = slotHolder.saveableStateHolder
 
@@ -710,7 +712,11 @@ fun MultiPaneReadingContainer(
                         } else {
                             null
                         }
-                        CompositionLocalProvider(LocalDensity provides listDensity, LocalRootSidebarMenuSpec provides listMenu) {
+                        CompositionLocalProvider(
+                            LocalDensity provides listDensity,
+                            LocalRootSidebarMenuSpec provides listMenu,
+                            LocalPaneGlassState provides middleGlassState,
+                        ) {
                             if (destination == ShellDestination.Forum) {
                                 forumMovable(branchAppState.activeForumSource, forumChromeSpec, contentPadding)
                             } else {
@@ -730,7 +736,10 @@ fun MultiPaneReadingContainer(
                         .semantics { isTraversalGroup = true; paneTitle = detailPaneTitle },
                 ) {
                     if (isActiveDestination) {
-                        CompositionLocalProvider(LocalHiGlassSuspended provides (LocalHiGlassSuspended.current || rightPaneOverlay != null)) {
+                        CompositionLocalProvider(
+                            LocalHiGlassSuspended provides (LocalHiGlassSuspended.current || rightPaneOverlay != null),
+                            LocalPaneGlassState provides rightPaneGlassState,
+                        ) {
                             RenderRightSlot(rightSlot, detailPanePadding)
                         }
                         rightPaneOverlay?.invoke()

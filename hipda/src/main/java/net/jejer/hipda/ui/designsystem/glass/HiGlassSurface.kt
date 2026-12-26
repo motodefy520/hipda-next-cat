@@ -722,3 +722,9 @@ fun HiGlassSurface(
         }
     }
 }
+
+/**
+ * 当前栏（第二栏或第三栏）共享的液态玻璃采样源：由多栏容器按栏位提供，
+ * 供二级页面顶栏与内容源严格兄弟协同，避免父子嵌套循环采样。
+ */
+val LocalPaneGlassState: ProvidableCompositionLocal<HiGlassState?> = compositionLocalOf { null }

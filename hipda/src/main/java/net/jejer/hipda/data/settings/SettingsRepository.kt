@@ -47,6 +47,7 @@ interface SettingsRepository {
     suspend fun setUpdateCheckEnabled(enabled: Boolean)
     suspend fun setImageOcrEnabled(enabled: Boolean)
     suspend fun setTranslationService(service: TranslationService)
+    suspend fun setOcrServiceProvider(provider: OcrServiceProvider)
 
     // 界面状态
     suspend fun setPaneSplitPortrait(split: PaneSplit)

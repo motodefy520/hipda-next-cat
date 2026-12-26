@@ -212,7 +212,7 @@
 前往 **[GitHub Releases](https://github.com/mailwmj/hipda-next/releases)** 下载最新正式签名安装包（`hipda-next-v*.apk`）。
 
 - **系统要求**：Android 8.0（API 26）及以上；实时模糊需要 Android 12+，液态边缘折射需要 Android 13+。
-- **独立包名**：使用 `net.jejer.hipda.next`，可与其他客户端并存安装，互不覆盖数据。
+- **独立包名**：本分支定制版使用 `net.jejer.hipda.next.cat`，可与上游版及其他客户端并存安装，互不覆盖数据。
 - **账号说明**：本应用为只读/发帖客户端，不提供论坛注册功能，使用前需拥有 HiPDA 账号。
 
 ### 权限说明

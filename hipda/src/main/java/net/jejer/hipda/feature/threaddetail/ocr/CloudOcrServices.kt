@@ -1,0 +1,314 @@
+package net.jejer.hipda.feature.threaddetail.ocr
+
+import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import net.jejer.hipda.data.settings.OcrServiceProvider
+import net.jejer.hipda.data.settings.TranslationService
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** Encrypted SiliconFlow credentials and editable model IDs. */
+data class SiliconFlowConfig(
+    val apiKey: String = "",
+    val ocrModel: String = DEFAULT_OCR_MODEL,
+    val translateModel: String = DEFAULT_TRANSLATE_MODEL,
+) {
+    companion object {
+        const val DEFAULT_OCR_MODEL: String = "PaddlePaddle/PaddleOCR-VL-1.5"
+        const val DEFAULT_TRANSLATE_MODEL: String = "tencent/Hunyuan-MT-7B"
+    }
+}
+
+/** Result of a cloud OCR (+ optional translation) call. */
+data class CloudOcrOutcome(
+    val original: String = "",
+    val translation: String? = null,
+    val translationUnavailable: Boolean = false,
+)
+
+/** Delimiter between distinct text blocks: exactly six ASCII spaces, never a newline. */
+const val OCR_BLOCK_SEPARATOR: String = "      "
+
+/**
+ * Joins distinct OCR text blocks with six spaces and strips all line-break handling.
+ * Output is a single continuous line; Compose may still wrap it at the pane edge.
+ */
+fun formatOcrBlocks(blocks: Collection<String?>): String = blocks
+    .mapNotNull { raw -> raw?.replace('\r', ' ')?.replace('\n', ' ')?.trim()?.takeIf { it.isNotEmpty() } }
+    .joinToString(OCR_BLOCK_SEPARATOR)
+
+/**
+ * Keyless cloud OCR + translation pipeline with automatic fallback:
+ * 1. Bilibili Index-Translate-9B (native vision, OCR + translation in one request)
+ * 2. OCR.space (OCR) + fanyi.baidu.com/transapi (translation when non-Chinese)
+ * 3. SiliconFlow PaddleOCR-VL-1.5 (OCR) + Hunyuan-MT-7B (translation), requires user API key
+ */
+internal class CloudOcrServices(
+    private val httpClient: OkHttpClient = DEFAULT_CLIENT,
+) {
+    suspend fun recognizeAndTranslate(
+        bitmap: Bitmap,
+        provider: OcrServiceProvider,
+        siliconFlowConfig: SiliconFlowConfig,
+    ): CloudOcrOutcome? = when (provider) {
+        OcrServiceProvider.BILIBILI -> {
+            val primary = runCatching { bilibiliIndexTranslate(bitmap) }.getOrNull()
+            if (primary != null) primary
+            else {
+                val fallback1 = runCatching { ocrSpaceAndBaidu(bitmap) }.getOrNull()
+                if (fallback1 != null) fallback1
+                else if (siliconFlowConfig.apiKey.isNotBlank()) {
+                    runCatching { siliconFlow(bitmap, siliconFlowConfig) }.getOrNull()
+                } else null
+            }
+        }
+        OcrServiceProvider.OCR_SPACE_BAIDU -> runCatching { ocrSpaceAndBaidu(bitmap) }.getOrNull()
+        OcrServiceProvider.SILICONFLOW -> if (siliconFlowConfig.apiKey.isNotBlank()) {
+            runCatching { siliconFlow(bitmap, siliconFlowConfig) }.getOrNull()
+        } else null
+    }
+
+    /** Bilibili free public API: 9B native vision outputs original + Chinese translation in two paragraphs. */
+    internal fun bilibiliIndexTranslate(bitmap: Bitmap): CloudOcrOutcome {
+        val body = buildJsonObject {
+            put("model", BILIBILI_MODEL)
+            put("temperature", 0.0)
+            put("max_tokens", 2048)
+            put("chat_template_kwargs", buildJsonObject { put("enable_thinking", false) })
+            put("messages", buildJsonArray {
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("content", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", "text")
+                            put("text", BILIBILI_PROMPT)
+                        })
+                        add(buildJsonObject {
+                            put("type", "image_url")
+                            put("image_url", buildJsonObject { put("url", bitmap.toDataUrl()) })
+                        })
+                    })
+                })
+            })
+        }.toString().toRequestBody(JSON_MEDIA)
+
+        val request = Request.Builder()
+            .url("https://index-translate.bilibili.com/v1/chat/completions")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", BILIBILI_UA)
+            .post(body)
+            .build()
+        val content = extractChoiceContent(execute(request))
+        return parseBilibiliParagraphs(content)
+    }
+
+    /** OCR.space keyless public key + Baidu web translation for non-Chinese text. */
+    internal suspend fun ocrSpaceAndBaidu(bitmap: Bitmap): CloudOcrOutcome {
+        val jpeg = bitmap.toJpegBytes(MAX_IMAGE_BYTES - 8_192)
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("apikey", OCR_SPACE_PUBLIC_KEY)
+            .addFormDataPart("language", "auto")
+            .addFormDataPart("isOverlayRequired", "false")
+            .addFormDataPart("OCREngine", "2")
+            .addFormDataPart("scale", "true")
+            .addFormDataPart("file", "image.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
+            .build()
+        val request = Request.Builder()
+            .url("https://api.ocr.space/parse/image")
+            .header("User-Agent", CHROME_UA)
+            .post(multipart)
+            .build()
+        val root = parseJson(execute(request)).jsonObject
+        if (root["IsErroredOnProcessing"].jsonPrimitiveOrNull()?.content == "true") {
+            throw IllegalStateException("OCR.space processing failed")
+        }
+        val blocks = (root["ParsedResults"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.get("ParsedText")?.jsonPrimitiveOrNull()?.content }
+        val original = formatOcrBlocks(blocks)
+        if (original.isEmpty()) throw IllegalStateException("empty OCR.space result")
+        return translateIfNeeded(original, OnlineTranslator(TranslationService.BAIDU, httpClient))
+    }
+
+    /** SiliconFlow PaddleOCR-VL-1.5 + Hunyuan-MT-7B with editable model IDs and user API key. */
+    internal fun siliconFlow(bitmap: Bitmap, config: SiliconFlowConfig): CloudOcrOutcome {
+        val key = config.apiKey.trim()
+        if (key.isEmpty()) throw IllegalStateException("missing SiliconFlow API key")
+        val ocrModel = config.ocrModel.trim().ifEmpty { SiliconFlowConfig.DEFAULT_OCR_MODEL }
+        val translateModel = config.translateModel.trim().ifEmpty { SiliconFlowConfig.DEFAULT_TRANSLATE_MODEL }
+
+        val ocrBody = buildSiliconFlowBody(ocrModel, buildJsonArray {
+            add(buildJsonObject {
+                put("type", "text")
+                put("text", "提取图片中的全部文字，按阅读顺序输出，不要解释。")
+            })
+            add(buildJsonObject {
+                put("type", "image_url")
+                put("image_url", buildJsonObject { put("url", bitmap.toDataUrl()) })
+            })
+        })
+        val ocrRequest = Request.Builder()
+            .url(SILICONFLOW_URL)
+            .header("Authorization", "Bearer $key")
+            .post(ocrBody)
+            .build()
+        val original = formatOcrBlocks(listOf(extractChoiceContent(execute(ocrRequest))))
+        if (original.isEmpty()) throw IllegalStateException("empty SiliconFlow OCR result")
+
+        if (isChineseText(original)) return CloudOcrOutcome(original = original)
+        val translateBody = buildSiliconFlowBody(translateModel, buildJsonArray {
+            add(buildJsonObject {
+                put("type", "text")
+                put("text", "将以下文本翻译成简体中文，只输出译文，不要解释。\n\n$original")
+            })
+        })
+        val translateRequest = Request.Builder()
+            .url(SILICONFLOW_URL)
+            .header("Authorization", "Bearer $key")
+            .post(translateBody)
+            .build()
+        val translated = runCatching { extractChoiceContent(execute(translateRequest)) }
+            .getOrNull()?.let { formatOcrBlocks(listOf(it)) }
+        return CloudOcrOutcome(
+            original = original,
+            translation = translated?.takeIf { it.isNotEmpty() },
+            translationUnavailable = translated.isNullOrEmpty(),
+        )
+    }
+
+    private fun buildSiliconFlowBody(model: String, content: JsonArray) = buildJsonObject {
+        put("model", model)
+        put("temperature", 0.0)
+        put("max_tokens", 2048)
+        put("messages", buildJsonArray {
+            add(buildJsonObject { put("role", "user"); put("content", content) })
+        })
+    }.toString().toRequestBody(JSON_MEDIA)
+
+    private suspend fun translateIfNeeded(original: String, translator: OnlineTranslator): CloudOcrOutcome {
+        if (isChineseText(original)) return CloudOcrOutcome(original = original)
+        return when (val outcome = translator.translate(original)) {
+            is TranslationOutcome.Success -> CloudOcrOutcome(
+                original = original,
+                translation = formatOcrBlocks(listOf(outcome.text)),
+            )
+            TranslationOutcome.Unavailable -> CloudOcrOutcome(
+                original = original,
+                translationUnavailable = true,
+            )
+        }
+    }
+
+    private fun execute(request: Request): String {
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
+            return response.body?.string() ?: throw IllegalStateException("empty body")
+        }
+    }
+
+    companion object {
+        private const val BILIBILI_MODEL = "Index-Translate-9B"
+        private const val BILIBILI_UA = "Index-Translate-Client/1.0"
+        private const val BILIBILI_PROMPT =
+            "先原样输出图片中的文字，再翻译成中文。输出两段，第一段原文，第二段译文，不要解释。"
+        private const val OCR_SPACE_PUBLIC_KEY = "helloworld"
+        private const val SILICONFLOW_URL = "https://api.siliconflow.cn/v1/chat/completions"
+        private const val MAX_IMAGE_LONG_EDGE = 1600
+        private const val MAX_IMAGE_BYTES = 1_000_000
+        private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+        private const val CHROME_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+
+        /** Independent client: never inherits forum cookies/headers. 35s read covers Bilibili 9B cold start. */
+        val DEFAULT_CLIENT: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(35, TimeUnit.SECONDS)
+                .writeTimeout(20, TimeUnit.SECONDS)
+                .callTimeout(40, TimeUnit.SECONDS)
+                .build()
+        }
+
+        private val json = Json { ignoreUnknownKeys = true }
+
+        internal fun parseJson(body: String): JsonObject = json.parseToJsonElement(body).jsonObject
+
+        private fun JsonElement?.jsonPrimitiveOrNull(): JsonPrimitive? = this as? JsonPrimitive
+
+        internal fun extractChoiceContent(body: String): String {
+            val root = parseJson(body)
+            val choices = root["choices"] as? JsonArray ?: throw IllegalStateException("missing choices")
+            val message = choices.firstOrNull()?.jsonObject?.get("message")?.jsonObject
+                ?: throw IllegalStateException("missing message")
+            return (message["content"] as? JsonPrimitive)?.content.orEmpty()
+                .replace("<think>", "")
+                .let { raw ->
+                    val closeIdx = raw.indexOf("</think>")
+                    if (closeIdx >= 0) raw.substring(closeIdx + "</think>".length) else raw
+                }.trim()
+        }
+
+        /** First paragraph is the verbatim OCR text; remaining paragraphs are the Chinese translation. */
+        internal fun parseBilibiliParagraphs(content: String): CloudOcrOutcome {
+            val paragraphs = content.split(Regex("\\n\\s*\\n"))
+                .map { it.replace('\r', ' ').replace('\n', ' ').trim() }
+                .filter { it.isNotEmpty() }
+            val original = formatOcrBlocks(paragraphs.take(1))
+            if (original.isEmpty()) throw IllegalStateException("empty Bilibili OCR result")
+            val translation = formatOcrBlocks(paragraphs.drop(1)).takeIf { it.isNotEmpty() }
+            return CloudOcrOutcome(
+                original = original,
+                translation = translation,
+                translationUnavailable = translation == null,
+            )
+        }
+
+        /** Downscale to <=1600px long edge and JPEG q80 so every provider stays well under 1MB. */
+        internal fun Bitmap.toJpegBytes(maxBytes: Int = MAX_IMAGE_BYTES - 8_192): ByteArray {
+            val longEdge = maxOf(width, height)
+            val scaled = if (longEdge > MAX_IMAGE_LONG_EDGE) {
+                val ratio = MAX_IMAGE_LONG_EDGE.toFloat() / longEdge.toFloat()
+                Bitmap.createScaledBitmap(
+                    this,
+                    (width * ratio).roundToInt().coerceAtLeast(1),
+                    (height * ratio).roundToInt().coerceAtLeast(1),
+                    true,
+                )
+            } else this
+            var quality = 85
+            var bytes = compressJpeg(scaled, quality)
+            while (bytes.size > maxBytes && quality > 45) {
+                quality -= 10
+                bytes = compressJpeg(scaled, quality)
+            }
+            if (scaled !== this) scaled.recycle()
+            return bytes
+        }
+
+        private fun compressJpeg(bitmap: Bitmap, quality: Int): ByteArray {
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            return out.toByteArray()
+        }
+
+        internal fun Bitmap.toDataUrl(): String =
+            "data:image/jpeg;base64,${android.util.Base64.encodeToString(toJpegBytes(), android.util.Base64.NO_WRAP)}"
+
+        private fun Float.roundToInt(): Int = kotlin.math.round(this).toInt()
+    }
+}

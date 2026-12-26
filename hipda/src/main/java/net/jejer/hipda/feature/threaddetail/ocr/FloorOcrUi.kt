@@ -16,7 +16,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.jejer.hipda.R
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
@@ -46,10 +45,7 @@ internal fun ImageOcrResultCard(
                     HiLoadingSpinner(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = stringResource(
-                            if (result.modelDownloading) R.string.thread_detail_ocr_preparing_model
-                            else R.string.thread_detail_ocr_recognizing,
-                        ),
+                        text = stringResource(R.string.thread_detail_ocr_recognizing),
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
                     )
@@ -62,35 +58,25 @@ internal fun ImageOcrResultCard(
                     color = cs.onSurfaceVariant,
                 )
             }
-            if (result.original.isNotBlank()) {
+            val displayText = buildList {
+                if (result.original.isNotBlank()) add(result.original)
+                if (!result.translation.isNullOrBlank()) add(result.translation)
+            }.joinToString(OCR_BLOCK_SEPARATOR)
+            if (displayText.isNotEmpty()) {
+                // No explicit newline handling: distinct blocks are already separated by six spaces.
                 Text(
-                    text = result.original,
+                    text = displayText,
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurface,
                 )
-                if (result.translating) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.thread_detail_ocr_translating),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                } else if (!result.translation.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = result.translation,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium,
-                    )
-                } else if (result.translationUnavailable) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.thread_detail_ocr_translation_unavailable),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                }
+            }
+            if (result.translationUnavailable) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.thread_detail_ocr_translation_unavailable),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                )
             }
         }
     }

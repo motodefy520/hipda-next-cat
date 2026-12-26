@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -52,7 +53,6 @@ import net.jejer.hipda.data.update.UpdateFailure
 import net.jejer.hipda.data.update.UpdateState
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.routing.ExternalLinkOpener
-import net.jejer.hipda.feature.threaddetail.ocr.OcrModelStatus
 import net.jejer.hipda.feature.threaddetail.ocr.ThreadOcrCoordinator
 import net.jejer.hipda.feature.update.GITHUB_RELEASES_LATEST_URL
 import net.jejer.hipda.service.hasNotificationPermission
@@ -60,6 +60,8 @@ import net.jejer.hipda.ui.designsystem.*
 import net.jejer.hipda.ui.designsystem.feedback.hiListItemPressIndication
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.*
+import net.jejer.hipda.ui.designsystem.glass.LocalPaneGlassState
+import net.jejer.hipda.ui.designsystem.glass.hiGlassSource
 import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
 import net.jejer.hipda.ui.designsystem.topbar.HiSolidTopBar
 import net.jejer.hipda.ui.shell.ForumMetadata
@@ -69,7 +71,7 @@ import net.jejer.hipda.ui.shell.currentShellPaneLayout
 private enum class SettingsSubPage { ManageForums, Blacklist }
 private enum class SettingsDialogKind { TailText, TailUrl, ForumServer, CacheLimit, QuietBegin, QuietEnd, ErrorLogs }
 
-/** 纯色设置顶栏（委托设计系统统一 [HiSolidTopBar]，零毛玻璃，静止无底线、滚动后 0.5dp 底线淡入）。 */
+/** 设置顶栏（有栏位玻璃采样源时呈液态玻璃，否则回退纯色；静止无底线、滚动后 0.5dp 底线淡入）。 */
 @Composable
 internal fun SettingsSolidTopBar(
     title: String,
@@ -85,6 +87,7 @@ internal fun SettingsSolidTopBar(
     onBack = onBack,
     titleHorizontalPadding = if (showBack && onBack != null) 4.dp else 0.dp,
     endPadding = if (showBack && onBack != null) 4.dp else 16.dp,
+    glassState = LocalPaneGlassState.current,
 )
 
 @Composable
@@ -115,10 +118,15 @@ fun SettingsGroupsPane(
     val cs = MaterialTheme.colorScheme
     val bgColor by animateColorAsState(cs.surface, HiMotion.effectsSlow(), label = "SettingsGroupsBg")
     val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+    val glassState = LocalPaneGlassState.current
 
     Column(modifier.fillMaxSize().background(bgColor)) {
         SettingsSolidTopBar(stringResource(R.string.settings_title), scrolled, showBack, onBack)
-        LazyColumn(state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
+        ) {
             item(key = "settings_account_entry") {
                 SettingsAccountEntryRow(
                     account = account,
@@ -321,6 +329,7 @@ fun SettingsDetailPane(
     val activeListState = groupListStates.getValue(group)
     val scrolled by remember(activeListState) { derivedStateOf { activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0 } }
 
+    val glassState = LocalPaneGlassState.current
     val clearedFmt = stringResource(R.string.settings_cache_cleared)
     val copiedMsg = stringResource(R.string.settings_copied_content)
     val logsEmptyMsg = stringResource(R.string.settings_error_logs_empty)
@@ -340,7 +349,7 @@ fun SettingsDetailPane(
             LazyColumn(
                 state = groupListStates.getValue(targetGroup),
                 contentPadding = PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
             ) {
                 when (targetGroup) {
                     SettingsGroup.Appearance -> appearanceItems(uiState.settings, isDynamicColorSupported, viewModel)
@@ -458,49 +467,59 @@ private fun LazyListScope.appearanceItems(settings: AppSettings, isDynamicColorS
         if (settings.imageOcrEnabled) {
             val context = LocalContext.current
             val coordinator = remember(context.applicationContext) { ThreadOcrCoordinator.get(context.applicationContext) }
-            val modelState by coordinator.modelState.collectAsStateWithLifecycle()
-            LaunchedEffect(coordinator, settings.imageOcrEnabled, settings.translationService) {
+            val sfConfig by coordinator.siliconFlowConfig.collectAsStateWithLifecycle()
+            LaunchedEffect(coordinator, settings.imageOcrEnabled, settings.ocrServiceProvider) {
                 coordinator.setEnabled(settings.imageOcrEnabled)
-                coordinator.setTranslationService(settings.translationService)
+                coordinator.configure(settings.ocrServiceProvider)
             }
             val cs = MaterialTheme.colorScheme
             Column(Modifier.fillMaxWidth()) {
-                when (modelState.status) {
-                    OcrModelStatus.DOWNLOADING -> Text(
-                        stringResource(R.string.settings_image_ocr_downloading, modelState.progressPercent),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                    OcrModelStatus.READY -> Text(
-                        stringResource(R.string.settings_image_ocr_ready),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                    OcrModelStatus.FAILED -> ClickableSettingRow(
-                        stringResource(R.string.settings_image_ocr_failed, modelState.message.orEmpty()),
-                        null,
-                        onClick = coordinator::retryModelDownload,
-                    )
-                    OcrModelStatus.IDLE -> Unit
-                }
                 SegmentedSettingBlock(
-                    stringResource(R.string.settings_translation_service_title),
+                    stringResource(R.string.settings_ocr_service_title),
                     listOf(
-                        TranslationService.GOOGLE to stringResource(R.string.settings_translation_service_google),
-                        TranslationService.BAIDU to stringResource(R.string.settings_translation_service_baidu),
-                        TranslationService.MICROSOFT to stringResource(R.string.settings_translation_service_microsoft),
+                        OcrServiceProvider.BILIBILI to stringResource(R.string.settings_ocr_service_bilibili),
+                        OcrServiceProvider.OCR_SPACE_BAIDU to stringResource(R.string.settings_ocr_service_ocrspace_baidu),
+                        OcrServiceProvider.SILICONFLOW to stringResource(R.string.settings_ocr_service_siliconflow),
                     ),
-                    settings.translationService,
-                    vm::setTranslationService,
+                    settings.ocrServiceProvider,
+                    vm::setOcrServiceProvider,
                 )
                 Text(
-                    stringResource(R.string.settings_translation_service_summary),
+                    stringResource(R.string.settings_ocr_service_summary),
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
+                if (settings.ocrServiceProvider == OcrServiceProvider.SILICONFLOW) {
+                    Column(
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        HiFilledTextField(
+                            value = sfConfig.apiKey,
+                            onValueChange = { coordinator.saveSiliconFlowConfig(sfConfig.copy(apiKey = it)) },
+                            label = stringResource(R.string.settings_ocr_sf_key),
+                            placeholder = { Text(stringResource(R.string.settings_ocr_sf_key_hint)) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        HiFilledTextField(
+                            value = sfConfig.ocrModel,
+                            onValueChange = { coordinator.saveSiliconFlowConfig(sfConfig.copy(ocrModel = it)) },
+                            label = stringResource(R.string.settings_ocr_sf_ocr_model),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        HiFilledTextField(
+                            value = sfConfig.translateModel,
+                            onValueChange = { coordinator.saveSiliconFlowConfig(sfConfig.copy(translateModel = it)) },
+                            label = stringResource(R.string.settings_ocr_sf_translate_model),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
         }
     }
@@ -902,7 +921,7 @@ private fun ClickableSettingRow(
     }
 }
 
-/** 管理版块页：增删与排序关注版块，实时写入 [SettingsRepository]（零毛玻璃）。 */
+/** 管理版块页：增删与排序关注版块，实时写入 [SettingsRepository]（液态玻璃顶栏）。 */
 @Composable
 fun ManageForumsScreen(
     followedForumIds: List<Int>,
@@ -916,12 +935,17 @@ fun ManageForumsScreen(
     val cs = MaterialTheme.colorScheme
     val listState = rememberLazyListState()
     val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+    val glassState = LocalPaneGlassState.current
     val followed = remember(followedForumIds) { ForumMetadataRegistry.resolveAll(followedForumIds) }
     val available = remember(followedForumIds) { followedForumIds.toSet().let { set -> ForumMetadataRegistry.BuiltInForums.filterNot { it.fid in set } } }
 
     Column(modifier.fillMaxSize().background(cs.surface)) {
         SettingsSolidTopBar(stringResource(R.string.settings_manage_forums_title), scrolled, showBack = true, onBack = onBack)
-        LazyColumn(state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
+        ) {
             item("hdr_f") { Text(stringResource(R.string.settings_manage_forums_followed), style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() }) }
             itemsIndexed(followed, key = { _, f -> "f_${f.fid}" }) { idx, forum ->
                 ForumRow(forum, Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {

@@ -117,6 +117,7 @@ import net.jejer.hipda.ui.shell.HiAdaptiveShell
 import net.jejer.hipda.ui.shell.HiSidebarAccount
 import net.jejer.hipda.ui.shell.HiSidebarState
 import net.jejer.hipda.ui.shell.ShellDestination
+import net.jejer.hipda.ui.shell.SHELL_MIDDLE_PANE_MAX_WIDTH_DP
 import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 import net.jejer.hipda.ui.shell.currentShellPaneLayout
@@ -374,6 +375,8 @@ fun NextAppRoot(
         leftCollapsedPref = sidebarCollapsedPref,
         hasDetailContent = appState.hasDetailContent,
         hideSidebarInThreePane = settings.threePaneSidebarHidden,
+        // 展开的设置界面第二/三栏严格按 40% / 60% 分配，不受全局 380dp 中栏上限截断
+        middlePaneMaxWidthDp = if (appState.selectedSidebarEntry == ShellSidebarEntry.Settings) Int.MAX_VALUE else SHELL_MIDDLE_PANE_MAX_WIDTH_DP,
     )
     var latestMiddleWidthDp by remember {
         mutableStateOf(
@@ -568,7 +571,7 @@ fun NextAppRoot(
                                 onInlineOverlayStateChanged = onDetailInlineOverlayChanged,
                                 onToolbarClearanceProviderChanged = onDetailToolbarClearanceProviderChanged,
                                 imageOcrEnabled = settings.imageOcrEnabled,
-                                translationService = settings.translationService,
+                                ocrServiceProvider = settings.ocrServiceProvider,
                             )
                         },
                         secondaryListContent = { entry, showBack, onBack, padding, listState ->

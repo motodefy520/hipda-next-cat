@@ -117,15 +117,16 @@
     <string name="settings_account_remove_confirm_title">清除 %1$s 的保存密码？</string>
     <string name="settings_account_removed">已清除 %1$s 的登录信息</string>
 
-    <!-- 图片文字识别与翻译 -->
+    <!-- 图片文字识别与翻译（云端） -->
     <string name="settings_image_ocr_title">图片文字识别与翻译</string>
-    <string name="settings_image_ocr_summary">长按帖子图片即可端侧识别文字，非中文自动译为简体；首次开启下载 PP-OCRv5 模型（约 21.5 MB），图片不外传</string>
-    <string name="settings_image_ocr_downloading">正在下载识别模型 %1$d%%</string>
-    <string name="settings_image_ocr_ready">识别模型已就绪，可离线识别</string>
-    <string name="settings_image_ocr_failed">模型下载失败：%1$s（点击重试）</string>
-    <string name="settings_translation_service_title">翻译服务</string>
-    <string name="settings_translation_service_microsoft">微软在线</string>
-    <string name="settings_translation_service_google">谷歌在线</string>
-    <string name="settings_translation_service_baidu">百度在线</string>
-    <string name="settings_translation_service_summary">默认谷歌为主、百度备选；选百度则百度主、谷歌备；选微软则微软主、谷歌备。全部不可用时保留原文并提示「译文暂不可用」</string>
+    <string name="settings_image_ocr_summary">长按帖子图片后调用云端服务识别文字，非简体/繁体中文自动译为简体；识别时图片会上传至所选服务</string>
+    <string name="settings_ocr_service_title">OCR+翻译服务</string>
+    <string name="settings_ocr_service_bilibili">B站模型</string>
+    <string name="settings_ocr_service_ocrspace_baidu">OCR.space+百度</string>
+    <string name="settings_ocr_service_siliconflow">硅基流动</string>
+    <string name="settings_ocr_service_summary">默认 B站模型（Index-Translate-9B，失效时自动回退 OCR.space+百度、硅基流动）；也可手动切换。不同字块以 6 个空格分隔</string>
+    <string name="settings_ocr_sf_key">SiliconFlow API Key</string>
+    <string name="settings_ocr_sf_key_hint">请输入 sk- 开头的密钥（加密保存）</string>
+    <string name="settings_ocr_sf_ocr_model">OCR 模型 ID</string>
+    <string name="settings_ocr_sf_translate_model">翻译模型 ID</string>
 </resources>

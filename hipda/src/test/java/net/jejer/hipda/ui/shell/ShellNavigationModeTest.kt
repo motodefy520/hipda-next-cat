@@ -395,4 +395,40 @@ class ShellNavigationModeTest {
             assertFalse("strings_shell.xml 不得包含禁用词组 '$phrase'", phrase in content)
         }
     }
+
+    @Test
+    fun magicVPortrait588dp_splitsIntoTwoPanesAt40And60() {
+        val layout = calculateShellPaneLayout(
+            widthDp = 588f,
+            heightDp = 673f,
+            hideSidebarInThreePane = true,
+            threePaneBreakpointDp = 540f,
+            sidebarCollapsedBreakpointDp = 540f,
+            middlePaneMinWidthDp = 200,
+            middlePaneMaxWidthDp = Int.MAX_VALUE,
+            rightPaneMinWidthDp = 320,
+        )
+        assertEquals(ShellPaneLayoutMode.CompactThreePane, layout.layoutMode)
+        assertTrue("Magic V 竖屏必须进入双栏", layout.isThreePane && layout.hasDetailPane)
+        assertEquals(0, layout.sidebarWidthDp)
+        assertEquals(235, layout.middlePaneWidthDp)
+        assertEquals(353, layout.rightPaneWidthDp)
+        assertEquals(588, layout.middlePaneWidthDp + layout.rightPaneWidthDp)
+        assertEquals(320, layout.rightPaneMinWidthDp)
+    }
+
+    @Test
+    fun settingsExpandedPaneRatio_isExactly40And60() {
+        listOf(840f, 900f, 1280f, 1600f).forEach { w ->
+            val layout = calculateShellPaneLayout(
+                widthDp = w,
+                heightDp = 900f,
+                hideSidebarInThreePane = true,
+                middlePaneMaxWidthDp = Int.MAX_VALUE,
+            )
+            val expectedMiddle = (0.40f * w).toInt()
+            assertEquals("w=$w 第二栏应为 40%", expectedMiddle, layout.middlePaneWidthDp)
+            assertEquals("w=$w 第三栏应为 60%", w.toInt() - expectedMiddle, layout.rightPaneWidthDp)
+        }
+    }
 }

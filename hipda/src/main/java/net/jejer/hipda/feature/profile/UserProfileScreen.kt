@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.Extras
 import coil3.ImageLoader
@@ -46,13 +47,16 @@ import net.jejer.hipda.ui.designsystem.HiHighlighterTab
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
+import net.jejer.hipda.ui.designsystem.glass.HiGlassState
+import net.jejer.hipda.ui.designsystem.glass.LocalPaneGlassState
+import net.jejer.hipda.ui.designsystem.glass.hiGlassSource
 import net.jejer.hipda.ui.designsystem.motion.hiFadeIn
 import net.jejer.hipda.ui.designsystem.motion.hiFadeOut
 import net.jejer.hipda.ui.designsystem.state.*
 import net.jejer.hipda.ui.designsystem.topbar.HiSolidTopBar
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
 
-/** 用户资料页（纯色顶栏零毛玻璃；固定资料头 + `资料 | TA 的帖子` 双标签同级交叉淡入淡出）。 */
+/** 用户资料页（液态玻璃顶栏；固定资料头 + `资料 | TA 的帖子` 双标签同级交叉淡入淡出）。 */
 @Composable
 fun UserProfileScreen(
     viewModel: UserProfileViewModel,
@@ -148,6 +152,7 @@ fun UserProfileScreenContent(
     val scrolled by remember(activeListState) { derivedStateOf { activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0 } }
     val scrollToTop = rememberHiScrollToTopAction(activeListState)
     val title = uiState.displayUsername.ifBlank { stringResource(R.string.profile_uid_format, uiState.uid) }
+    val glassState = LocalPaneGlassState.current
 
     Column(modifier.fillMaxSize().background(cs.surface), horizontalAlignment = Alignment.CenterHorizontally) {
         HiSolidTopBar(
@@ -158,6 +163,7 @@ fun UserProfileScreenContent(
             onScrollToTop = scrollToTop,
             titleHorizontalPadding = if (showBack) 4.dp else 0.dp,
             endPadding = if (showBack) 4.dp else 16.dp,
+            glassState = glassState,
         )
         ProfileFixedHeader(uiState, onOpenSms, onToggleBlacklist, showMessage)
         Row(
@@ -169,8 +175,8 @@ fun UserProfileScreenContent(
         }
         AnimatedContent(uiState.selectedTab, Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth(), transitionSpec = { (hiFadeIn() togetherWith hiFadeOut()).using(null) }, label = "UserProfileTabContent") { tab ->
             when (tab) {
-                UserProfileTab.Info -> ProfileInfoTab(uiState, infoListState, contentPadding, onRetryProfile, onOpenLogin, safeLinkOpener)
-                UserProfileTab.Threads -> ProfileThreadsTab(uiState, threadsListState, contentPadding, onRetryThreads, onLoadMoreThreads, onOpenThread, onOpenLogin)
+                UserProfileTab.Info -> ProfileInfoTab(uiState, infoListState, contentPadding, onRetryProfile, onOpenLogin, safeLinkOpener, glassState)
+                UserProfileTab.Threads -> ProfileThreadsTab(uiState, threadsListState, contentPadding, onRetryThreads, onLoadMoreThreads, onOpenThread, onOpenLogin, glassState)
             }
         }
     }
@@ -263,27 +269,43 @@ private fun ProfileFixedHeader(
                 Text((listOf(stringResource(R.string.profile_uid_format, uiState.uid)) + uiState.headerStats).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val smsInt = remember { MutableInteractionSource() }
-            FilledTonalButton(onOpenSms, Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).hiPressScale(smsInt), shape = HiShapeTokens.Small, interactionSource = smsInt) { Text(stringResource(R.string.profile_action_sms), maxLines = 1) }
-            val blInt = remember { MutableInteractionSource() }
-            FilledTonalButton(
-                onToggleBlacklist,
-                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).hiPressScale(blInt),
-                enabled = !uiState.isBlacklistMutating && uiState.displayUsername.isNotBlank(),
-                shape = HiShapeTokens.Full,
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = cs.surfaceContainerHigh, contentColor = cs.onSurface),
-                interactionSource = blInt,
-            ) {
-                if (uiState.isBlacklistMutating) HiLoadingSpinner(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Text(stringResource(if (uiState.isBlocked) R.string.profile_action_remove_blacklist else R.string.profile_action_add_blacklist), maxLines = 1)
+        // 两枚按钮同为全圆角黑名单样式、等权平分，并按第三栏宽度等比缩放（高度/字号/间距保持相对尺寸不变）
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val widthScale = (maxWidth / 440.dp).coerceIn(0.75f, 1.35f)
+            val buttonHeight = (48.dp * widthScale).coerceIn(40.dp, 64.dp)
+            val buttonGap = 10.dp * widthScale
+            val labelFontSize = (14f * widthScale).coerceIn(12f, 19f).sp
+            val buttonColors = ButtonDefaults.filledTonalButtonColors(containerColor = cs.surfaceContainerHigh, contentColor = cs.onSurface)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(buttonGap)) {
+                val smsInt = remember { MutableInteractionSource() }
+                FilledTonalButton(
+                    onOpenSms,
+                    Modifier.weight(1f).defaultMinSize(minHeight = buttonHeight).hiPressScale(smsInt),
+                    shape = HiShapeTokens.Full,
+                    colors = buttonColors,
+                    interactionSource = smsInt,
+                ) {
+                    Text(stringResource(R.string.profile_action_sms), style = MaterialTheme.typography.labelLarge.copy(fontSize = labelFontSize), maxLines = 1)
+                }
+                val blInt = remember { MutableInteractionSource() }
+                FilledTonalButton(
+                    onToggleBlacklist,
+                    Modifier.weight(1f).defaultMinSize(minHeight = buttonHeight).hiPressScale(blInt),
+                    enabled = !uiState.isBlacklistMutating && uiState.displayUsername.isNotBlank(),
+                    shape = HiShapeTokens.Full,
+                    colors = buttonColors,
+                    interactionSource = blInt,
+                ) {
+                    if (uiState.isBlacklistMutating) HiLoadingSpinner(Modifier.size(18.dp * widthScale), strokeWidth = 2.dp)
+                    else Text(stringResource(if (uiState.isBlocked) R.string.profile_action_remove_blacklist else R.string.profile_action_add_blacklist), style = MaterialTheme.typography.labelLarge.copy(fontSize = labelFontSize), maxLines = 1)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ProfileInfoTab(uiState: UserProfileUiState, listState: LazyListState, contentPadding: PaddingValues, onRetry: (AccessPriority) -> Unit, onOpenLogin: () -> Unit, onLinkClick: (String) -> Unit) {
+private fun ProfileInfoTab(uiState: UserProfileUiState, listState: LazyListState, contentPadding: PaddingValues, onRetry: (AccessPriority) -> Unit, onOpenLogin: () -> Unit, onLinkClick: (String) -> Unit, glassState: HiGlassState? = null) {
     val cs = MaterialTheme.colorScheme
     HiContentState(
         state = uiState.profileLoadState, modifier = Modifier.fillMaxSize(),
@@ -293,7 +315,12 @@ private fun ProfileInfoTab(uiState: UserProfileUiState, listState: LazyListState
     ) { parsed ->
         val context = LocalContext.current
         val imageLoader = currentHiImageLoader()
-        LazyColumn(state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
+        ) {
             itemsIndexed(parsed.sections, key = { idx, it -> "${idx}:${it.title.orEmpty()}" }) { _, section ->
                 Surface(Modifier.fillMaxWidth(), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -313,7 +340,7 @@ private fun ProfileInfoTab(uiState: UserProfileUiState, listState: LazyListState
 }
 
 @Composable
-private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListState, contentPadding: PaddingValues, onRetry: (AccessPriority) -> Unit, onLoadMore: () -> Unit, onOpenThread: (ThreadNavArgs) -> Unit, onOpenLogin: () -> Unit) {
+private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListState, contentPadding: PaddingValues, onRetry: (AccessPriority) -> Unit, onLoadMore: () -> Unit, onOpenThread: (ThreadNavArgs) -> Unit, onOpenLogin: () -> Unit, glassState: HiGlassState? = null) {
     HiContentState(
         state = uiState.threadsLoadState, modifier = Modifier.fillMaxSize(),
         skeleton = { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) { repeat(4) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { HiSkeletonBlock(260.dp, 18.dp); HiSkeletonBlock(140.dp, 14.dp) } } } },
@@ -335,7 +362,11 @@ private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListSt
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val rowWidth = maxWidth
             val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowWidth, allowAvatarLayout = false)
-            LazyColumn(state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+                modifier = Modifier.fillMaxSize().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
+            ) {
                 itemsIndexed(items, key = { idx, it -> "${idx}:${it.tid.orEmpty()}:${it.pid.orEmpty()}" }) { index, item ->
                     val tid = item.tid?.trim().orEmpty()
                     val navArgs = ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author ?: uiState.displayUsername.ifBlank { null }, targetPid = item.pid)

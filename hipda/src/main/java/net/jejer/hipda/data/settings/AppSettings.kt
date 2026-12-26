@@ -64,6 +64,13 @@ enum class TranslationService {
     MICROSOFT,
 }
 
+/** Selected cloud OCR + translation service (Bilibili / OCR.space+Baidu / SiliconFlow). */
+enum class OcrServiceProvider {
+    BILIBILI,
+    OCR_SPACE_BAIDU,
+    SILICONFLOW,
+}
+
 /**
  * Immutable snapshot of all user settings and persisted pane split states.
  */
@@ -96,9 +103,10 @@ data class AppSettings(
     val imageCacheLimitMb: Int = DEFAULT_IMAGE_CACHE_LIMIT_MB,
     // 更新
     val updateCheckEnabled: Boolean = false,
-    // 图片文字识别与端侧 OCR（默认关闭）
+    // 图片文字识别与云端 OCR+翻译（默认关闭）
     val imageOcrEnabled: Boolean = false,
     val translationService: TranslationService = TranslationService.GOOGLE,
+    val ocrServiceProvider: OcrServiceProvider = OcrServiceProvider.BILIBILI,
 
     // 界面状态
     val paneSplitPortrait: PaneSplit = PaneSplit.DEFAULT,

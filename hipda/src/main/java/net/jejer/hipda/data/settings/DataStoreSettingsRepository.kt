@@ -71,6 +71,7 @@ internal object SettingsPreferenceKeys {
     val PANE_AUTO_RESIZE_ANIMATION = booleanPreferencesKey("pane_auto_resize_animation")
     val IMAGE_OCR_ENABLED = booleanPreferencesKey("image_ocr_enabled")
     val TRANSLATION_SERVICE = stringPreferencesKey("translation_service")
+    val OCR_SERVICE_PROVIDER = stringPreferencesKey("ocr_service_provider")
 }
 
 class DataStoreSettingsRepository(
@@ -194,6 +195,9 @@ class DataStoreSettingsRepository(
     override suspend fun setTranslationService(service: TranslationService) =
         setPreference(SettingsPreferenceKeys.TRANSLATION_SERVICE, service.name)
 
+    override suspend fun setOcrServiceProvider(provider: OcrServiceProvider) =
+        setPreference(SettingsPreferenceKeys.OCR_SERVICE_PROVIDER, provider.name)
+
     private suspend fun setPaneSplit(splitKey: Preferences.Key<String>, widthKey: Preferences.Key<Int>, split: PaneSplit) {
         dataStore.edit { prefs ->
             prefs[splitKey] = split.name
@@ -281,6 +285,11 @@ class DataStoreSettingsRepository(
             raw = prefs.safeString(SettingsPreferenceKeys.TRANSLATION_SERVICE),
             entries = TranslationService.entries,
             default = TranslationService.GOOGLE,
+        ),
+        ocrServiceProvider = parseEnumOrDefault(
+            raw = prefs.safeString(SettingsPreferenceKeys.OCR_SERVICE_PROVIDER),
+            entries = OcrServiceProvider.entries,
+            default = OcrServiceProvider.BILIBILI,
         ),
         paneSplitPortrait = parseEnumOrDefault(
             raw = prefs.safeString(SettingsPreferenceKeys.PANE_SPLIT_PORTRAIT),

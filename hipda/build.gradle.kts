@@ -17,8 +17,9 @@ plugins {
 }
 
 /**
- * 荣耀 Magic V 一代（MGI-AN00）内屏 2272×1984、381PPI，展开态实际窗口宽度约 649–661dp，
- * 低于默认三栏阈值 680dp；`-PmagicV=true` 产出专用版本：阈值降至 600dp 并开启窗口诊断。
+ * 荣耀 Magic V 一代（MGI-AN00 / HNMGI）内屏实测横屏约 673dp、竖屏 588dp，
+ * 竖屏低于默认 600dp 单栏断点；`-PmagicV=true` 产出专用版本：分栏断点降至 540dp、
+ * 中栏最小 200dp、右栏最小 320dp、取消 380dp 中栏上限，使横竖屏均为 40%/60% 双栏，并开启窗口诊断。
  * 与普通版共用 applicationId 与签名，可直接覆盖安装、保留数据。
  */
 val isMagicVBuild = providers.gradleProperty("magicV")
@@ -34,18 +35,16 @@ android {
     }
 
     defaultConfig {
-        applicationId = "net.jejer.hipda.next"
+        applicationId = "net.jejer.hipda.next.cat"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 605
-        versionName = if (isMagicVBuild) "0.6.5-magicv" else "0.6.5"
+        versionCode = 606
+        versionName = "0.6.6"
         buildConfigField("boolean", "IS_MAGIC_V_BUILD", isMagicVBuild.toString())
-        resValue("integer", "shell_three_pane_width_breakpoint_dp", if (isMagicVBuild) "600" else "680")
-        ndk {
-            // ONNX Runtime ships ~76 MB of uncompressed native libs across 4 ABIs;
-            // ARM-only keeps the signed APK installable on all Android phones at ~36 MB.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
+        resValue("integer", "shell_three_pane_width_breakpoint_dp", if (isMagicVBuild) "540" else "680")
+        resValue("integer", "shell_sidebar_collapsed_width_breakpoint_dp", if (isMagicVBuild) "540" else "600")
+        resValue("integer", "shell_middle_pane_min_width_dp", if (isMagicVBuild) "200" else "256")
+        resValue("integer", "shell_right_pane_min_width_dp", if (isMagicVBuild) "320" else "360")
     }
 
     compileOptions {
@@ -232,9 +231,6 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.telephoto.zoomable.image.coil3)
     implementation(libs.androidx.exifinterface)
-
-    // On-device OCR (ONNX Runtime engine bundled; models downloaded on demand)
-    implementation(libs.onnxruntime.android)
 
     // Storage & Crypto
     implementation(libs.androidx.room.runtime)

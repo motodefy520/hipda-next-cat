@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.data.settings.ForumSwitchStyle
+import net.jejer.hipda.data.settings.OcrServiceProvider
 import net.jejer.hipda.data.settings.LightBackground
 import net.jejer.hipda.data.settings.LineSpacing
 import net.jejer.hipda.data.settings.SettingsRepository
@@ -90,6 +91,7 @@ class SettingsViewModel(
     fun setUpdateCheckEnabled(enabled: Boolean) = persist { settingsRepository.setUpdateCheckEnabled(enabled) }
     fun setImageOcrEnabled(enabled: Boolean) = persist { settingsRepository.setImageOcrEnabled(enabled) }
     fun setTranslationService(service: TranslationService) = persist { settingsRepository.setTranslationService(service) }
+    fun setOcrServiceProvider(provider: OcrServiceProvider) = persist { settingsRepository.setOcrServiceProvider(provider) }
     fun setThreePaneSidebarHidden(hidden: Boolean) = persist { settingsRepository.setThreePaneSidebarHidden(hidden) }
     fun setPaneAutoResizeAnimation(enabled: Boolean) = persist { settingsRepository.setPaneAutoResizeAnimation(enabled) }
     fun setForumServer(rawServer: String): Boolean = SettingsUrlValidator.validateForumServer(rawServer)?.let { valid ->

@@ -92,6 +92,7 @@ data class ShellPaneLayout(
     val hingeBoundsDp: ShellHingeBoundsDp? = null,
     val middlePaneSnapPointsDp: List<Int> = emptyList(),
     val pillAnchor: ShellPillAnchor? = null,
+    val rightPaneMinWidthDp: Int = SHELL_RIGHT_PANE_MIN_WIDTH_DP,
 ) {
     val isSidebar: Boolean
         get() = navigationMode.isSidebar
@@ -255,10 +256,11 @@ fun shellNavigationMode(
     widthDp: Float,
     heightDp: Float,
     hingeSeparating: Boolean = false,
+    sidebarCollapsedBreakpointDp: Float = SHELL_SIDEBAR_COLLAPSED_WIDTH_BREAKPOINT_DP,
 ): ShellNavigationMode = when {
     heightDp < SHELL_COMPACT_HEIGHT_BREAKPOINT_DP -> ShellNavigationMode.CompactPill
     hingeSeparating -> ShellNavigationMode.CompactPill
-    widthDp < SHELL_SIDEBAR_COLLAPSED_WIDTH_BREAKPOINT_DP -> ShellNavigationMode.BottomPill
+    widthDp < sidebarCollapsedBreakpointDp -> ShellNavigationMode.BottomPill
     widthDp < SHELL_SIDEBAR_EXPANDED_WIDTH_BREAKPOINT_DP -> ShellNavigationMode.SidebarCollapsed
     else -> ShellNavigationMode.SidebarExpanded
 }
@@ -277,6 +279,10 @@ fun calculateShellPaneLayout(
     hasDetailContent: Boolean = false,
     hideSidebarInThreePane: Boolean = false,
     threePaneBreakpointDp: Float = SHELL_THREE_PANE_WIDTH_BREAKPOINT_DP,
+    sidebarCollapsedBreakpointDp: Float = SHELL_SIDEBAR_COLLAPSED_WIDTH_BREAKPOINT_DP,
+    middlePaneMinWidthDp: Int = SHELL_MIDDLE_PANE_MIN_WIDTH_DP,
+    middlePaneMaxWidthDp: Int = SHELL_MIDDLE_PANE_MAX_WIDTH_DP,
+    rightPaneMinWidthDp: Int = SHELL_RIGHT_PANE_MIN_WIDTH_DP,
 ): ShellPaneLayout {
     val w = widthDp.roundToInt().coerceAtLeast(0)
 
@@ -344,8 +350,8 @@ fun calculateShellPaneLayout(
         )
     }
 
-    // 3. 窄屏单栏（宽 < 600dp）
-    if (widthDp < SHELL_SIDEBAR_COLLAPSED_WIDTH_BREAKPOINT_DP) {
+    // 3. 窄屏单栏（默认宽 < 600dp；Magic V 竖屏专用版降至 540dp，使 588dp 窗口进入双栏）
+    if (widthDp < sidebarCollapsedBreakpointDp) {
         return ShellPaneLayout(
             layoutMode = ShellPaneLayoutMode.SinglePane,
             navigationMode = ShellNavigationMode.BottomPill,
@@ -387,14 +393,14 @@ fun calculateShellPaneLayout(
         else -> SHELL_SIDEBAR_COLLAPSED_WIDTH_DP
     }
     val remaining = (w - left).coerceAtLeast(0)
-    val middle = (0.40f * remaining).roundToInt().coerceIn(
-        SHELL_MIDDLE_PANE_MIN_WIDTH_DP,
-        SHELL_MIDDLE_PANE_MAX_WIDTH_DP,
-    )
+    // 第二栏 : 第三栏按 40% : 60% 分配，同时守住右栏最小宽度（settings 展开页与 Magic V 竖屏不设 380dp 上限）
+    val maxMiddleByRight = (remaining - rightPaneMinWidthDp).coerceAtLeast(middlePaneMinWidthDp)
+    val middleUpperBound = minOf(middlePaneMaxWidthDp, maxMiddleByRight).coerceAtLeast(middlePaneMinWidthDp)
+    val middle = (0.40f * remaining).roundToInt().coerceIn(middlePaneMinWidthDp, middleUpperBound)
     val right = remaining - middle
     val balanced = minOf(
         (0.50f * remaining).roundToInt(),
-        remaining - SHELL_RIGHT_PANE_MIN_WIDTH_DP,
+        remaining - rightPaneMinWidthDp,
         SHELL_MIDDLE_PANE_BALANCED_MAX_WIDTH_DP,
     )
     val snapPoints = buildList {
@@ -424,6 +430,7 @@ fun calculateShellPaneLayout(
         middlePaneWidthDp = middle,
         rightPaneWidthDp = right,
         middlePaneSnapPointsDp = snapPoints,
+        rightPaneMinWidthDp = rightPaneMinWidthDp,
     )
 }
 

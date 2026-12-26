@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import net.jejer.hipda.BuildConfig
 import net.jejer.hipda.R
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.hiHorizontalSafeInsets
@@ -148,11 +149,15 @@ fun currentShellPaneLayout(
     leftCollapsedPref: Boolean,
     hasDetailContent: Boolean,
     hideSidebarInThreePane: Boolean = false,
+    middlePaneMaxWidthDp: Int = SHELL_MIDDLE_PANE_MAX_WIDTH_DP,
 ): ShellPaneLayout {
     val windowDpSize = LocalWindowInfo.current.containerDpSize
     val windowPosture = currentWindowAdaptiveInfoV2().windowPosture
     val density = LocalDensity.current
     val threePaneBreakpointDp = integerResource(R.integer.shell_three_pane_width_breakpoint_dp).toFloat()
+    val sidebarCollapsedBreakpointDp = integerResource(R.integer.shell_sidebar_collapsed_width_breakpoint_dp).toFloat()
+    val middlePaneMinWidthDp = integerResource(R.integer.shell_middle_pane_min_width_dp)
+    val rightPaneMinWidthDp = integerResource(R.integer.shell_right_pane_min_width_dp)
     // 荣耀官方折叠屏适配文档指出 Magic V 一代产品名为 HNMGI；该机无铰链角度传感器，
     // WindowManager 可能上报贯穿内屏的竖向 separating hinge，使宽度判定误入 HingeFallbackSinglePane。
     // 对此机型忽略铰链上报，完全按真实窗口宽度决策分栏。
@@ -179,6 +184,10 @@ fun currentShellPaneLayout(
         hasDetailContent = hasDetailContent,
         hideSidebarInThreePane = hideSidebarInThreePane,
         threePaneBreakpointDp = threePaneBreakpointDp,
+        sidebarCollapsedBreakpointDp = sidebarCollapsedBreakpointDp,
+        middlePaneMinWidthDp = middlePaneMinWidthDp,
+        middlePaneMaxWidthDp = if (BuildConfig.IS_MAGIC_V_BUILD) Int.MAX_VALUE else middlePaneMaxWidthDp,
+        rightPaneMinWidthDp = rightPaneMinWidthDp,
     )
 }
 

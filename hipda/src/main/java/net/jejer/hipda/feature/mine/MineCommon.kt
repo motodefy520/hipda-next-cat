@@ -49,6 +49,8 @@ import net.jejer.hipda.feature.forum.resolveThreadTitleFontWeight
 import net.jejer.hipda.ui.challenge.*
 import net.jejer.hipda.ui.designsystem.*
 import net.jejer.hipda.ui.designsystem.feedback.*
+import net.jejer.hipda.ui.designsystem.glass.LocalPaneGlassState
+import net.jejer.hipda.ui.designsystem.glass.hiGlassSource
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 import net.jejer.hipda.ui.designsystem.state.*
 import net.jejer.hipda.ui.designsystem.topbar.HiSolidTopBar
@@ -158,7 +160,7 @@ internal fun MineIconButton(icon: ImageVector, contentDescription: String, onCli
     }
 }
 
-/** 「我的」及其子页共用的纯色顶栏（委托设计系统统一 [HiSolidTopBar]，零毛玻璃，支持点空白滚顶）。 */
+/** 「我的」及其子页共用的顶栏：有栏位玻璃采样源时呈液态玻璃，否则回退纯色（支持点空白滚顶）。 */
 @Composable
 internal fun MineSolidTopBar(
     title: String,
@@ -178,6 +180,7 @@ internal fun MineSolidTopBar(
     leadingAction = leadingAction,
     trailingAction = trailingAction,
     bottomSlot = bottomSlot,
+    glassState = LocalPaneGlassState.current,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -191,6 +194,7 @@ internal fun <T> MinePaginatedList(
     itemContent: @Composable (T, Color) -> Unit,
 ) {
     val listBottomPadding = rememberListBottomPadding(contentPadding)
+    val glassState = LocalPaneGlassState.current
     Box(modifier.fillMaxSize()) {
         val showChallenge = tabState.items.isEmpty() && (challengeState !is ChallengeState.Idle || tabState.challengeFailure != null)
         when {
@@ -248,7 +252,11 @@ internal fun <T> MinePaginatedList(
                         val rowWidth = (maxWidth - listBottomPadding.calculateStartPadding(layoutDir) - listBottomPadding.calculateEndPadding(layoutDir)).coerceAtLeast(0.dp)
                         val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowWidth, allowAvatarLayout = allowAvatarLayout)
                         CompositionLocalProvider(LocalMineListRowContext provides MineListRowContext(rowWidth, allowAvatarLayout)) {
-                            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
+                                contentPadding = listBottomPadding,
+                            ) {
                                 itemsIndexed(items = tabState.items, key = { _, item -> itemKey(item) }) { index, item ->
                                     val rowBg = resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack = false, zebraEnabled = themeState.threadListZebra)
                                     Column(

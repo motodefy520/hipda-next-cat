@@ -121,6 +121,9 @@ open class FakeSettingsRepository(
     override suspend fun setTranslationService(service: TranslationService) =
         state.update { it.copy(translationService = service) }
 
+    override suspend fun setOcrServiceProvider(provider: OcrServiceProvider) =
+        state.update { it.copy(ocrServiceProvider = provider) }
+
     override suspend fun setThreePaneSidebarHidden(hidden: Boolean) =
         state.update { it.copy(threePaneSidebarHidden = hidden) }
 

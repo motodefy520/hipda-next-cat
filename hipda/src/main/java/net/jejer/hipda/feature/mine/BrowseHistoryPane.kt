@@ -22,11 +22,13 @@ import net.jejer.hipda.feature.forum.resolveThreadRowDividerStartIndent
 import net.jejer.hipda.feature.forum.resolveThreadRowZebraBackground
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
+import net.jejer.hipda.ui.designsystem.glass.LocalPaneGlassState
+import net.jejer.hipda.ui.designsystem.glass.hiGlassSource
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 import net.jejer.hipda.ui.designsystem.state.HiEmptyState
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
 
-/** 「浏览历史」页：纯离线 Room 记录、单条删除与一键清空，立即生效并可经 Snackbar 撤销恢复（零毛玻璃）。 */
+/** 「浏览历史」页：纯离线 Room 记录、单条删除与一键清空，立即生效并可经 Snackbar 撤销恢复（液态玻璃顶栏）。 */
 @Composable
 fun BrowseHistoryPane(
     viewModel: BrowseHistoryViewModel, showBack: Boolean, onBack: (() -> Unit)?,
@@ -64,6 +66,7 @@ internal fun BrowseHistoryScreenContent(
     val isScrolled by rememberListScrolled(listState)
     val scrollToTop = rememberHiScrollToTopAction(listState)
     val listBottomPadding = rememberListBottomPadding(contentPadding)
+    val glassState = LocalPaneGlassState.current
     val deleteDesc = stringResource(R.string.mine_action_delete)
     val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
 
@@ -84,7 +87,11 @@ internal fun BrowseHistoryScreenContent(
                     val layoutDir = LocalLayoutDirection.current
                     val rowWidth = (maxWidth - listBottomPadding.calculateStartPadding(layoutDir) - listBottomPadding.calculateEndPadding(layoutDir)).coerceAtLeast(0.dp)
                     val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowWidth, allowAvatarLayout = false)
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
+                        contentPadding = listBottomPadding,
+                    ) {
                         itemsIndexed(items = uiState.items, key = { _, it -> it.tid }) { index, item ->
                             val formattedTime = remember(item.lastVisitedAt) { formatHistoryTimestamp(item.lastVisitedAt) }
                             val navArgs = ThreadNavArgs(item.tid, item.title, item.fid.toIntOrNull() ?: 0, item.forumName.takeIf(String::isNotBlank), item.author.takeIf(String::isNotBlank))

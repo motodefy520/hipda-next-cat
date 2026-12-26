@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,6 +51,9 @@ import net.jejer.hipda.ui.designsystem.HiCappedFontScale
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.hiTopSafeBar
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
+import net.jejer.hipda.ui.designsystem.glass.HiGlassState
+import net.jejer.hipda.ui.designsystem.glass.HiGlassStyle
+import net.jejer.hipda.ui.designsystem.glass.HiGlassSurface
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 
 /**
@@ -147,8 +151,10 @@ fun Modifier.hiTopBarScrolledDivider(
 }
 
 /**
- * 设计系统统一纯色顶栏（零毛玻璃，`surface → surfaceContainer` 随滚动渐变，静止无底线、滚动后 0.5dp 底线淡入）：
- * - 点按标题与空白区域触发 [onScrollToTop]，返回箭头、右侧动作按钮与底部插槽各自独立消费事件不误触发滚顶。
+ * 设计系统统一顶栏：
+ * - [glassState] 为 `null` 时保持纯色（`surface → surfaceContainer` 随滚动渐变，零毛玻璃）；
+ * - 传入 [glassState] 时改为 `HiGlassStyle.TopBar` 液态玻璃顶栏，需与内容区的 `hiGlassSource` 保持严格兄弟节点。
+ * 点按标题与空白区域触发 [onScrollToTop]，返回箭头、右侧动作按钮与底部插槽各自独立消费事件不误触发滚顶。
  */
 @Composable
 fun HiSolidTopBar(
@@ -163,6 +169,7 @@ fun HiSolidTopBar(
     leadingAction: (@Composable RowScope.() -> Unit)? = null,
     trailingAction: (@Composable RowScope.() -> Unit)? = null,
     bottomSlot: (@Composable ColumnScope.() -> Unit)? = null,
+    glassState: HiGlassState? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val barColor by animateColorAsState(
@@ -172,56 +179,77 @@ fun HiSolidTopBar(
     )
     val hasBack = showBack && onBack != null
 
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(barColor)
-            .hiTopBarScrolledDivider(isScrolled),
-    ) {
-        Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
-        HiCappedFontScale {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .padding(start = if (hasBack || leadingAction != null) 4.dp else 16.dp, end = endPadding),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (hasBack) {
-                    val backInteraction = remember { MutableInteractionSource() }
-                    IconButton(
-                        onClick = onBack,
-                        interactionSource = backInteraction,
-                        modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(backInteraction),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.common_action_back),
-                            tint = cs.onSurface,
-                            modifier = Modifier.size(24.dp),
+    val content: @Composable (Modifier) -> Unit = { barModifier ->
+        Column(barModifier) {
+            Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
+            HiCappedFontScale {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .padding(start = if (hasBack || leadingAction != null) 4.dp else 16.dp, end = endPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasBack) {
+                        val backInteraction = remember { MutableInteractionSource() }
+                        IconButton(
+                            onClick = onBack,
+                            interactionSource = backInteraction,
+                            modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(backInteraction),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.common_action_back),
+                                tint = cs.onSurface,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    } else if (leadingAction != null) {
+                        leadingAction()
+                    }
+                    val titleModifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .then(if (onScrollToTop != null) Modifier.hiTopBarTapToScrollTop(onScrollToTop, enabled = isScrolled) else Modifier)
+                        .padding(horizontal = titleHorizontalPadding)
+                    Box(modifier = titleModifier, contentAlignment = Alignment.CenterStart) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
                         )
                     }
-                } else if (leadingAction != null) {
-                    leadingAction()
+                    trailingAction?.invoke(this)
                 }
-                val titleModifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .then(if (onScrollToTop != null) Modifier.hiTopBarTapToScrollTop(onScrollToTop, enabled = isScrolled) else Modifier)
-                    .padding(horizontal = titleHorizontalPadding)
-                Box(modifier = titleModifier, contentAlignment = Alignment.CenterStart) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = cs.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                }
-                trailingAction?.invoke(this)
             }
+            bottomSlot?.invoke(this)
         }
-        bottomSlot?.invoke(this)
+    }
+    if (glassState != null) {
+        HiGlassSurface(
+            state = glassState,
+            modifier = modifier.fillMaxWidth(),
+            shape = androidx.compose.ui.graphics.RectangleShape,
+            floating = false,
+            style = HiGlassStyle.TopBar,
+            contentAlignment = Alignment.TopStart,
+        ) {
+            content(
+                Modifier
+                    .fillMaxWidth()
+                    .drawBehind { if (!isScrolled) drawRect(cs.surface) }
+                    .hiTopBarScrolledDivider(isScrolled),
+            )
+        }
+    } else {
+        content(
+            modifier
+                .fillMaxWidth()
+                .background(barColor)
+                .hiTopBarScrolledDivider(isScrolled),
+        )
     }
 }

@@ -165,7 +165,7 @@ fun resolvePaneSplitAnchors(paneLayout: ShellPaneLayout, hasDetailContent: Boole
     if (!paneLayout.isThreePane) return anchors
     val defaultDp = paneLayout.middlePaneWidthDp
     val remaining = paneLayout.contentWidthDp
-    val balancedDp = minOf((0.50f * remaining).roundToInt(), remaining - SHELL_RIGHT_PANE_MIN_WIDTH_DP, SHELL_MIDDLE_PANE_BALANCED_MAX_WIDTH_DP)
+    val balancedDp = minOf((0.50f * remaining).roundToInt(), remaining - paneLayout.rightPaneMinWidthDp, SHELL_MIDDLE_PANE_BALANCED_MAX_WIDTH_DP)
     if (hasDetailContent) anchors[PaneSplit.COLLAPSED] = 0
     anchors[PaneSplit.DEFAULT] = defaultDp
     if (balancedDp - defaultDp >= SHELL_MIDDLE_PANE_SNAP_MERGE_THRESHOLD_DP) anchors[PaneSplit.BALANCED] = balancedDp
@@ -181,7 +181,7 @@ fun resolveEffectivePaneSplit(persistedSplit: PaneSplit, anchors: Map<PaneSplit,
 
 /** 纯函数计算三栏中栏连续可调展开区间（`[160dp, maxDp]`，严格守住右栏 `≥ 360dp` 硬底线）。 */
 fun resolveMiddlePaneDragRangeDp(paneLayout: ShellPaneLayout): IntRange =
-    SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP..(paneLayout.contentWidthDp - SHELL_RIGHT_PANE_MIN_WIDTH_DP).coerceAtLeast(SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP)
+    SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP..(paneLayout.contentWidthDp - paneLayout.rightPaneMinWidthDp).coerceAtLeast(SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP)
 
 /** 纯函数解析三栏中栏初始/恢复宽度（优先钳制持久化自定义宽度，无自定义宽时按既有锚点回退，空右栏绝不恢复 `COLLAPSED`）。 */
 fun resolveEffectiveMiddlePaneWidthDp(

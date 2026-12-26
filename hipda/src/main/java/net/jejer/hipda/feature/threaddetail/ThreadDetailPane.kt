@@ -47,7 +47,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import net.jejer.hipda.R
 import net.jejer.hipda.data.favorite.FavoriteKind
 import net.jejer.hipda.data.network.access.ChallengeState
-import net.jejer.hipda.data.settings.TranslationService
+import net.jejer.hipda.data.settings.OcrServiceProvider
 import net.jejer.hipda.data.threaddetail.ThreadDetailFloorItem
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.compose.*
@@ -510,7 +510,7 @@ fun ThreadDetailPane(
     onInlineOverlayStateChanged: ((tid: String, hasInlineOverlay: Boolean) -> Unit)? = null,
     onToolbarClearanceProviderChanged: ((tid: String, provider: (() -> Dp)?) -> Unit)? = null,
     imageOcrEnabled: Boolean = false,
-    translationService: TranslationService = TranslationService.GOOGLE,
+    ocrServiceProvider: OcrServiceProvider = OcrServiceProvider.BILIBILI,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val latestUiState by rememberUpdatedState(uiState)
@@ -533,9 +533,9 @@ fun ThreadDetailPane(
     val ttsState by ttsController.uiState.collectAsStateWithLifecycle()
 
     val ocrCoordinator = remember(context.applicationContext) { ThreadOcrCoordinator.get(context.applicationContext) }
-    LaunchedEffect(ocrCoordinator, imageOcrEnabled, translationService) {
+    LaunchedEffect(ocrCoordinator, imageOcrEnabled, ocrServiceProvider) {
         ocrCoordinator.setEnabled(imageOcrEnabled)
-        ocrCoordinator.setTranslationService(translationService)
+        ocrCoordinator.configure(ocrServiceProvider)
     }
     val ocrResults by ocrCoordinator.results.collectAsStateWithLifecycle()
     var ttsBarHeightDp by remember(args.tid) { mutableStateOf(0.dp) }
