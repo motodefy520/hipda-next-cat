@@ -359,7 +359,8 @@ class DefaultUpdateController internal constructor(
     private fun clearActiveSessionLocked(): Int? = activeSessionId.also { activeSessionId = null; activeInstallManifest = null }
 
     private fun isNewerCompatible(manifest: UpdateManifest): Boolean =
-        manifest.versionCode > BuildConfig.VERSION_CODE && Build.VERSION.SDK_INT >= manifest.minSdk
+        (isVersionNameNewer(manifest.versionName, BuildConfig.VERSION_NAME) || manifest.versionCode > BuildConfig.VERSION_CODE) &&
+            Build.VERSION.SDK_INT >= manifest.minSdk
 
     private fun performStartupCleanup() {
         updatesDir.takeIf { it.isDirectory }?.listFiles().orEmpty().forEach { file ->

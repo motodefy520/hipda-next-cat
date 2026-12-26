@@ -541,7 +541,8 @@ fun MultiPaneReadingContainer(
 
         // 第二栏自动聚焦：启动时取最大宽（内容区宽 - 360dp），点击帖子标题收起到 160dp；
         // 仅第二栏纵向滑动或再次点击标题恢复/重新进入自动模式，手动拖动分隔线则退出自动模式。
-        val autoFocusEnabledHere = autoFocusMiddlePane
+        val settingsTwoToThree = branchAppState.selectedSidebarEntry == ShellSidebarEntry.Settings
+        val autoFocusEnabledHere = autoFocusMiddlePane && !settingsTwoToThree
         var autoFocusActive by remember(paneLayout.isThreePane) { mutableStateOf(autoFocusEnabledHere) }
         var autoFocusCollapsed by remember(paneLayout.isThreePane) { mutableStateOf(false) }
         val currentThreadKey = appState.selectedThread?.let { "${it.tid}:${it.navSeq}" }
@@ -567,12 +568,12 @@ fun MultiPaneReadingContainer(
 
         val targetMiddleDp = remember(
             paneLayout, branchAppState.hasDetailContent, persistedPaneSplit, persistedMiddleWidthDp,
-            autoFocusDriving, autoFocusTargetDp,
+            autoFocusDriving, autoFocusTargetDp, settingsTwoToThree,
         ) {
-            if (autoFocusDriving) {
-                autoFocusTargetDp
-            } else {
-                resolveEffectiveMiddlePaneWidthDp(paneLayout, branchAppState.hasDetailContent, persistedPaneSplit, persistedMiddleWidthDp)
+            when {
+                settingsTwoToThree -> paneLayout.middlePaneWidthDp
+                autoFocusDriving -> autoFocusTargetDp
+                else -> resolveEffectiveMiddlePaneWidthDp(paneLayout, branchAppState.hasDetailContent, persistedPaneSplit, persistedMiddleWidthDp)
             }
         }
         val targetMiddlePx = with(density) { targetMiddleDp.dp.toPx() }

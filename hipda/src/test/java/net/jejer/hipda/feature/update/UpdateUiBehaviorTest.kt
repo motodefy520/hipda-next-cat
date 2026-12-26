@@ -255,7 +255,7 @@ class UpdateUiBehaviorTest {
         assertEquals(3, controller.startUpdateCalls)
         onNodeWithText("前往 GitHub 下载").performClick()
         assertEquals(3, openedUrls.size)
-        assertTrue(openedUrls.all { it == "https://github.com/mailwmj/hipda-next/releases/latest" })
+        assertTrue(openedUrls.all { it == "https://github.com/motodefy520/hipda-next-cat/releases" })
         assertEquals(5, controller.dismissCalls)
         onNodeWithText("关闭").performClick()
         assertEquals(6, controller.dismissCalls)
@@ -662,7 +662,7 @@ class UpdateUiBehaviorTest {
         assertTrue(opener.open(GITHUB_RELEASES_LATEST_URL))
         assertEquals(1, launched.size)
         assertEquals(Intent.ACTION_VIEW, launched.single().action)
-        assertEquals(Uri.parse("https://github.com/mailwmj/hipda-next/releases/latest"), launched.single().data)
+        assertEquals(Uri.parse("https://github.com/motodefy520/hipda-next-cat/releases"), launched.single().data)
 
         val dangerousSchemes = listOf(
             "javascript:alert(1)",

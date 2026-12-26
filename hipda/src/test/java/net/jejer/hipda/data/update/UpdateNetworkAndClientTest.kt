@@ -284,9 +284,9 @@ class UpdateNetworkAndClientTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val origHost = request.headers["X-Orig-Host"]
                 return when (origHost to request.url.encodedPath) {
-                    "github.com" to "/mailwmj/hipda-next/releases/latest/download/update.json" ->
-                        redirectResponse("/mailwmj/hipda-next/releases/download/v0.6.0/update.json")
-                    "github.com" to "/mailwmj/hipda-next/releases/download/v0.6.0/update.json" ->
+                    "api.github.com" to "/repos/motodefy520/hipda-next-cat/releases/latest" ->
+                        redirectResponse("/motodefy520/hipda-next-cat/releases/download/v0.6.0/update.json")
+                    "api.github.com" to "/motodefy520/hipda-next-cat/releases/download/v0.6.0/update.json" ->
                         redirectResponse("https://release-assets.githubusercontent.com/assets/update.json")
                     "release-assets.githubusercontent.com" to "/assets/update.json" ->
                         jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha, size = apkBytes.size.toLong()))
@@ -310,7 +310,7 @@ class UpdateNetworkAndClientTest {
 
         val session = TestPackageInstallerShadow.openedSessions.single()
         assertEquals(apkBytes.toList(), session.writtenBytes().toList())
-        assertTrue(origins.contains("https://github.com:443/mailwmj/hipda-next/releases/latest/download/update.json"))
+        assertTrue(origins.contains("https://api.github.com:443/repos/motodefy520/hipda-next-cat/releases/latest"))
         assertTrue(origins.contains("https://release-assets.githubusercontent.com:443/assets/hipda-next-v0.6.0.apk"))
     }
 
@@ -404,5 +404,28 @@ class UpdateNetworkAndClientTest {
         val olderVersionController = createTestController(context, client, scope)
         olderVersionController.checkNow()
         awaitCondition { olderVersionController.state.value == UpdateState.UpToDate }
+    }
+
+    @Test
+    fun githubReleaseApi_parsesTagVersionSelectsStandardApkAndComparesVersionName() {
+        val sha = "51f1bee041a2e7efbe6e0f307f6effb0af76d71518c41a00a6857239bcdd05ba"
+        val body = """
+            {"tag_name":"v0.6.7","draft":false,"prerelease":false,"body":"release notes",
+             "assets":[
+               {"name":"hipda-next-0.6.7-magicv-signed-release.apk","size":111,"digest":"sha256:${"a".repeat(64)}","browser_download_url":"https://github.com/motodefy520/hipda-next-cat/releases/download/0.6.7/magicv.apk"},
+               {"name":"hipda-next-0.6.7-signed-release.apk","size":5237346,"digest":"sha256:$sha","browser_download_url":"https://github.com/motodefy520/hipda-next-cat/releases/download/0.6.7/hipda-next-0.6.7-signed-release.apk"}
+             ]}
+        """.trimIndent()
+        val root = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+        val manifest = UpdateNetwork.parseGithubReleaseManifest(root)
+        assertEquals("0.6.7", manifest.versionName)
+        assertEquals(BuildConfig.VERSION_CODE + 1, manifest.versionCode)
+        assertEquals("hipda-next-0.6.7-signed-release.apk", manifest.apkUrl.substringAfterLast('/'))
+        assertEquals(sha, manifest.sha256)
+        assertEquals(5237346L, manifest.size)
+        assertTrue(isVersionNameNewer(manifest.versionName, "0.6.6"))
+        assertFalse(isVersionNameNewer(manifest.versionName, "0.6.7"))
+        assertFalse(isVersionNameNewer("0.6.5", "0.6.6"))
     }
 }

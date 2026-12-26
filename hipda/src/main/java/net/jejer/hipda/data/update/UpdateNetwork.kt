@@ -13,6 +13,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import net.jejer.hipda.BuildConfig
 import okhttp3.Call
 import okhttp3.HttpUrl
@@ -31,7 +35,7 @@ internal class UpdateVerificationException(message: String) : IOException(messag
 internal const val UPDATE_USER_AGENT: String = "HiPDA-Next/${BuildConfig.VERSION_NAME}"
 
 internal object UpdateNetwork {
-    const val MANIFEST_URL: String = "https://github.com/mailwmj/hipda-next/releases/latest/download/update.json"
+    const val MANIFEST_URL: String = "https://api.github.com/repos/motodefy520/hipda-next-cat/releases/latest"
     const val MAX_REDIRECTS: Int = 5
     const val MAX_MANIFEST_BYTES: Long = 64L * 1024L
     const val MAX_APK_BYTES: Long = 200L * 1024L * 1024L
@@ -39,7 +43,12 @@ internal object UpdateNetwork {
 
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
     private val SHA256_REGEX = Regex("^[0-9a-fA-F]{64}$")
-    private val ALLOWED_HOSTS = setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
+    private val ALLOWED_HOSTS = setOf(
+        "github.com",
+        "api.github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com",
+    )
     private val json = Json { ignoreUnknownKeys = true }
 
     internal fun resolveAndValidateUrl(base: HttpUrl?, raw: String): HttpUrl? {
@@ -107,7 +116,13 @@ internal object UpdateNetwork {
                     out.write(buf, 0, read)
                 }
             }
-            val manifest = json.decodeFromString(UpdateManifest.serializer(), out.toByteArray().decodeToString(throwOnInvalidSequence = true))
+            val payload = out.toByteArray().decodeToString(throwOnInvalidSequence = true)
+            val root = json.parseToJsonElement(payload).jsonObject
+            val manifest = if (root["tag_name"] is JsonPrimitive) {
+                parseGithubReleaseManifest(root)
+            } else {
+                json.decodeFromString(UpdateManifest.serializer(), payload)
+            }
             if (manifest.versionCode <= 0 || manifest.versionName.isBlank() || manifest.minSdk < 1 ||
                 manifest.size !in 1L..MAX_APK_BYTES || !SHA256_REGEX.matches(manifest.sha256) ||
                 resolveAndValidateUrl(null, manifest.apkUrl) == null
@@ -160,4 +175,70 @@ internal object UpdateNetwork {
         file.source().buffer().use { it.readAll(sink) }
         return sink.hash.hex().equals(manifest.sha256, ignoreCase = true)
     }
+
+    /** 将 GitHub Releases `/releases/latest` API 返回转换为内部 [UpdateManifest]，选择与本机版本匹配的 APK 资产。 */
+    internal fun parseGithubReleaseManifest(root: JsonObject): UpdateManifest {
+        if ((root["draft"] as? JsonPrimitive)?.content == "true" || (root["prerelease"] as? JsonPrimitive)?.content == "true") {
+            throw IOException("Prerelease or draft release is not an update target")
+        }
+        val tagName = (root["tag_name"] as? JsonPrimitive)?.content.orEmpty()
+        val versionName = tagName.trim().removePrefix("v").removePrefix("V").trim()
+        if (versionName.isBlank()) throw IOException("Empty release tag_name")
+        val parts = parseVersionNumberParts(versionName)
+        val scaleMajor = 10_000
+        val scaleMinor = 100
+        val derivedVersionCode = parts[0] * scaleMajor + parts[1] * scaleMinor + parts[2]
+        if (derivedVersionCode <= 0) throw IOException("Invalid release version number: $versionName")
+
+        val assets = (root["assets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val apkAssets = assets.filter {
+            (it["name"] as? JsonPrimitive)?.content.orEmpty().endsWith(".apk", ignoreCase = true)
+        }
+        if (apkAssets.isEmpty()) throw IOException("Release has no APK asset")
+        val selected = selectReleaseApkAsset(apkAssets) ?: throw IOException("No suitable APK asset")
+
+        val apkUrl = (selected["browser_download_url"] as? JsonPrimitive)?.content.orEmpty()
+        val size = (selected["size"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+        val digestRaw = (selected["digest"] as? JsonPrimitive)?.content.orEmpty()
+        val sha256 = digestRaw.removePrefix("sha256:").trim()
+        val notes = (root["body"] as? JsonPrimitive)?.content.orEmpty()
+        return UpdateManifest(
+            versionCode = derivedVersionCode,
+            versionName = versionName,
+            apkUrl = apkUrl,
+            sha256 = sha256,
+            size = size,
+            notes = notes,
+            minSdk = 26,
+        )
+    }
+
+    private fun selectReleaseApkAsset(apkAssets: List<JsonObject>): JsonObject? {
+        val magicVFirst = BuildConfig.IS_MAGIC_V_BUILD
+        fun nameOf(asset: JsonObject): String = (asset["name"] as? JsonPrimitive)?.content.orEmpty().lowercase(Locale.ROOT)
+        return if (magicVFirst) {
+            apkAssets.firstOrNull { "magicv" in nameOf(it) } ?: apkAssets.firstOrNull()
+        } else {
+            apkAssets.firstOrNull { "magicv" !in nameOf(it) && "signed-release" in nameOf(it) }
+                ?: apkAssets.firstOrNull { "magicv" !in nameOf(it) }
+                ?: apkAssets.firstOrNull()
+        }
+    }
+}
+
+/** 解析语义化版本号前三段整数（忽略 `-magicv` 等后缀）。 */
+internal fun parseVersionNumberParts(version: String): List<Int> {
+    val clean = version.trim().removePrefix("v").removePrefix("V").substringBefore('-')
+    val raw = clean.split('.')
+    return List(3) { idx -> raw.getOrNull(idx)?.toIntOrNull() ?: 0 }
+}
+
+/** 版本号（tag_name）对比：`remote` 高于 `current` 时返回 true（如 `0.6.7` > `0.6.6`）。 */
+internal fun isVersionNameNewer(remote: String, current: String): Boolean {
+    val r = parseVersionNumberParts(remote)
+    val c = parseVersionNumberParts(current)
+    for (i in r.indices) {
+        if (r[i] != c[i]) return r[i] > c[i]
+    }
+    return false
 }

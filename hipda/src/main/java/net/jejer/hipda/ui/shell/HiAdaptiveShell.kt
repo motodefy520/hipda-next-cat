@@ -220,6 +220,7 @@ fun HiAdaptiveShell(
     messagesUnreadCount: Int = 0,
     hideSidebarInThreePane: Boolean = false,
     managesGlassSource: (ShellDestination) -> Boolean = { false },
+    middlePaneMaxWidthDp: Int = SHELL_MIDDLE_PANE_MAX_WIDTH_DP,
     content: @Composable ShellContentScope.(ShellDestination, PaddingValues) -> Unit,
 ) {
     val windowDpSize = LocalWindowInfo.current.containerDpSize
@@ -241,6 +242,7 @@ fun HiAdaptiveShell(
         leftCollapsedPref = effectiveCollapsedPref,
         hasDetailContent = hasDetailContent,
         hideSidebarInThreePane = hideSidebarInThreePane,
+        middlePaneMaxWidthDp = middlePaneMaxWidthDp,
     )
     val mode = paneLayout.navigationMode
     val isSidebar = paneLayout.isSidebar

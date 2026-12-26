@@ -490,6 +490,7 @@ fun NextAppRoot(
                     messagesUnreadCount = sidebarState.totalUnreadCount,
                     hideSidebarInThreePane = settings.threePaneSidebarHidden,
                     managesGlassSource = { true },
+                    middlePaneMaxWidthDp = if (appState.selectedSidebarEntry == ShellSidebarEntry.Settings) Int.MAX_VALUE else SHELL_MIDDLE_PANE_MAX_WIDTH_DP,
                 ) { destination, contentPadding ->
                     if (destination == appState.selectedDestination) {
                         SideEffect {

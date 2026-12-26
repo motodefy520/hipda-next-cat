@@ -16,7 +16,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -274,7 +273,7 @@ internal fun MessagesSolidTopBarFrame(
             style = HiGlassStyle.TopBar,
             contentAlignment = Alignment.TopStart,
         ) {
-            barContent(Modifier.fillMaxWidth().drawBehind { if (!isScrolled) drawRect(cs.surface) })
+            barContent(Modifier.fillMaxWidth())
         }
     } else {
         barContent(Modifier.fillMaxWidth().background(bgColor))
