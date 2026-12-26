@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import net.jejer.hipda.BuildConfig
 import net.jejer.hipda.data.network.access.AccessPriority
+import net.jejer.hipda.data.settings.PaneOrder
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.threaddetail.ThreadDetailLoadResult
@@ -811,8 +812,13 @@ class NextAppHostViewModel internal constructor(
         commitNavigationState { it.copy(loginOverlayMode = null) }
     }
 
-    fun persistPaneSplit(isLandscape: Boolean, split: PaneSplit) {
+    /** 持久化三栏/双栏左右手排布（左手=自左向右，右手=从右到左镜像）。 */
+    fun persistPaneOrder(order: PaneOrder) {
         val repo = settingsRepository ?: return
+        viewModelScope.launch { repo.setPaneOrder(order) }
+    }
+
+    fun persistPaneSplit(isLandscape: Boolean, split: PaneSplit) {        val repo = settingsRepository ?: return
         viewModelScope.launch {
             if (isLandscape) repo.setPaneSplitLandscape(split) else repo.setPaneSplitPortrait(split)
         }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.OcrServiceProvider
+import net.jejer.hipda.data.settings.PaneOrder
 import net.jejer.hipda.data.settings.LightBackground
 import net.jejer.hipda.data.settings.LineSpacing
 import net.jejer.hipda.data.settings.SettingsRepository
@@ -51,6 +52,7 @@ class SettingsViewModel(
     fun setLightBackground(background: LightBackground) = persist { settingsRepository.setLightBackground(background) }
     fun setThemeSeed(seed: String) = persist { settingsRepository.setThemeSeed(seed) }
     fun setThreadListLayout(layout: ThreadListLayout) = persist { settingsRepository.setThreadListLayout(layout) }
+    fun setPaneOrder(order: PaneOrder) = persist { settingsRepository.setPaneOrder(order) }
     fun setThreadListZebra(enabled: Boolean) = persist { settingsRepository.setThreadListZebra(enabled) }
     fun setFontStep(step: Int) = persist { settingsRepository.setFontStep(step) }
     fun setLineSpacing(spacing: LineSpacing) = persist { settingsRepository.setLineSpacing(spacing) }

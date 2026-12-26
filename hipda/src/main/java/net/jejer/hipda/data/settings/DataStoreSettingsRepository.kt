@@ -37,6 +37,7 @@ internal object SettingsPreferenceKeys {
     val FONT_STEP_SCHEMA = intPreferencesKey("font_step_schema")
     val LINE_SPACING = stringPreferencesKey("line_spacing")
     val SWIPE_BACK_ENABLED = booleanPreferencesKey("swipe_back_enabled")
+    val PANE_ORDER = stringPreferencesKey("pane_order")
 
     // 论坛与发帖
     val FOLLOWED_FORUMS = stringPreferencesKey("followed_forums")
@@ -115,6 +116,9 @@ class DataStoreSettingsRepository(
 
     override suspend fun setSwipeBackEnabled(enabled: Boolean) =
         setPreference(SettingsPreferenceKeys.SWIPE_BACK_ENABLED, enabled)
+
+    override suspend fun setPaneOrder(order: PaneOrder) =
+        setPreference(SettingsPreferenceKeys.PANE_ORDER, order.name)
 
     override suspend fun setFollowedForums(forumIds: List<Int>) =
         setPreference(SettingsPreferenceKeys.FOLLOWED_FORUMS, encodeFollowedForums(forumIds))
@@ -249,6 +253,11 @@ class DataStoreSettingsRepository(
             default = LineSpacing.STANDARD,
         ),
         swipeBackEnabled = prefs.safeBoolean(SettingsPreferenceKeys.SWIPE_BACK_ENABLED) ?: true,
+        paneOrder = parseEnumOrDefault(
+            raw = prefs.safeString(SettingsPreferenceKeys.PANE_ORDER),
+            entries = PaneOrder.entries,
+            default = PaneOrder.LEFT_HAND,
+        ),
         followedForums = decodeFollowedForums(
             prefs.safeString(SettingsPreferenceKeys.FOLLOWED_FORUMS),
         ),

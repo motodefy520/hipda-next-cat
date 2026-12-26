@@ -57,6 +57,7 @@ import net.jejer.hipda.R
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.data.settings.ForumSwitchStyle
+import net.jejer.hipda.data.settings.PaneOrder
 import net.jejer.hipda.feature.common.AttachmentDownloadHandler
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.HiThemeSettingsAdapter
@@ -491,6 +492,7 @@ fun NextAppRoot(
                     hideSidebarInThreePane = settings.threePaneSidebarHidden,
                     managesGlassSource = { true },
                     middlePaneMaxWidthDp = if (appState.selectedSidebarEntry == ShellSidebarEntry.Settings) Int.MAX_VALUE else SHELL_MIDDLE_PANE_MAX_WIDTH_DP,
+                    mirrorPanesForRightHand = settings.paneOrder == PaneOrder.RIGHT_HAND,
                 ) { destination, contentPadding ->
                     if (destination == appState.selectedDestination) {
                         SideEffect {
@@ -519,6 +521,12 @@ fun NextAppRoot(
                         slotHolder = slotHolder,
                         shellGlassState = shellGlassState,
                         onMiddlePaneWidthChanged = { latestMiddleWidthDp = it },
+                        rightToLeftPaneOrder = settings.paneOrder == PaneOrder.RIGHT_HAND,
+                        onTogglePaneOrder = {
+                            hostViewModel.persistPaneOrder(
+                                if (settings.paneOrder == PaneOrder.RIGHT_HAND) PaneOrder.LEFT_HAND else PaneOrder.RIGHT_HAND,
+                            )
+                        },
                         suppressDetailBottomGlass = editorHost.isInRightPane,
                         autoFocusMiddlePane = true,
                         middlePaneAnimationEnabled = settings.paneAutoResizeAnimation,

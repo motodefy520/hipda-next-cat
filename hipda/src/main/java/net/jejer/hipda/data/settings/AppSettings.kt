@@ -28,6 +28,16 @@ enum class ThreadListLayout {
 }
 
 /**
+ * 多栏左右排布模式：
+ * - [LEFT_HAND] 左手（默认）：第一栏/第二栏/第三栏自左向右排列；
+ * - [RIGHT_HAND] 右手：三栏整体从右到左镜像排列（第三栏在左、第一栏在右）。
+ */
+enum class PaneOrder {
+    LEFT_HAND,
+    RIGHT_HAND,
+}
+
+/**
  * Reading body line spacing presets.
  */
 enum class LineSpacing(val multiplier: Float) {
@@ -111,6 +121,7 @@ data class AppSettings(
     // 界面状态
     val paneSplitPortrait: PaneSplit = PaneSplit.DEFAULT,
     val paneSplitLandscape: PaneSplit = PaneSplit.DEFAULT,
+    val paneOrder: PaneOrder = PaneOrder.LEFT_HAND,
     val paneMiddleWidthPortraitDp: Int? = null,
     val paneMiddleWidthLandscapeDp: Int? = null,
     val sidebarCollapsedPortrait: Boolean = false,

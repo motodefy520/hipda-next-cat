@@ -42,6 +42,7 @@ internal object SiliconFlowConfigSerializer : Serializer<SiliconFlowConfig> {
                     ?: SiliconFlowConfig.DEFAULT_OCR_MODEL,
                 translateModel = root["translateModel"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                     ?: SiliconFlowConfig.DEFAULT_TRANSLATE_MODEL,
+                ocrSpaceKey = root["ocrSpaceKey"]?.jsonPrimitive?.content.orEmpty(),
             )
         }
     } catch (_: Exception) {
@@ -53,6 +54,7 @@ internal object SiliconFlowConfigSerializer : Serializer<SiliconFlowConfig> {
             put("apiKey", t.apiKey)
             put("ocrModel", t.ocrModel.ifBlank { SiliconFlowConfig.DEFAULT_OCR_MODEL })
             put("translateModel", t.translateModel.ifBlank { SiliconFlowConfig.DEFAULT_TRANSLATE_MODEL })
+            put("ocrSpaceKey", t.ocrSpaceKey.trim())
         }.toString()
         output.write(text.toByteArray(Charsets.UTF_8))
     }

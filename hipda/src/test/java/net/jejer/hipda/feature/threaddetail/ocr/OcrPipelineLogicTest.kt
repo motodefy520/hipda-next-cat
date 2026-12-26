@@ -50,6 +50,9 @@ class OcrPipelineLogicTest {
         assertFalse(keySilicon == changedModel)
         val changedTranslate = ocrCacheKeyFor("img", net.jejer.hipda.data.settings.OcrServiceProvider.SILICONFLOW, baseConfig.copy(translateModel = "mt-b"))
         assertFalse(keySilicon == changedTranslate)
+        val ocrSpaceBlankKey = ocrCacheKeyFor("img", net.jejer.hipda.data.settings.OcrServiceProvider.OCR_SPACE_BAIDU, baseConfig)
+        val ocrSpaceOwnKey = ocrCacheKeyFor("img", net.jejer.hipda.data.settings.OcrServiceProvider.OCR_SPACE_BAIDU, baseConfig.copy(ocrSpaceKey = "my-free-key"))
+        assertFalse(ocrSpaceBlankKey == ocrSpaceOwnKey)
         assertEquals(keySilicon, ocrCacheKeyFor("img", net.jejer.hipda.data.settings.OcrServiceProvider.SILICONFLOW, baseConfig))
     }
 
@@ -62,6 +65,10 @@ class OcrPipelineLogicTest {
         val single = CloudOcrServices.parseBilibiliParagraphs("这是一段中文")
         assertEquals("这是一段中文", single.original)
         assertNull(single.translation)
-        assertTrue(single.translationUnavailable)
+        assertFalse("中文 OCR 结果直接显示，不提示译文不可用", single.translationUnavailable)
+        val chineseWithSecondParagraph = CloudOcrServices.parseBilibiliParagraphs("这是一段中文\n\n这也是一段中文译文")
+        assertEquals("这是一段中文", chineseWithSecondParagraph.original)
+        assertNull("OCR 原文是中文时不得附带译文", chineseWithSecondParagraph.translation)
+        assertFalse(chineseWithSecondParagraph.translationUnavailable)
     }
 }

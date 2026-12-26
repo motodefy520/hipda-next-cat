@@ -302,6 +302,8 @@ fun MultiPaneReadingContainer(
     settingsDetailContent: @Composable (PaddingValues) -> Unit = {},
     userProfileContent: @Composable (DetailDrilldownEntry.UserProfile, Boolean, () -> Unit, PaddingValues) -> Unit = { _, _, _, _ -> },
     smsConversationContent: @Composable (SmsConversationArgs, Boolean, () -> Unit, PaddingValues) -> Unit = { _, _, _, _ -> },
+    rightToLeftPaneOrder: Boolean = false,
+    onTogglePaneOrder: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val reducedMotion = HiTheme.isReducedMotion
@@ -680,6 +682,70 @@ fun MultiPaneReadingContainer(
         val latestReducedMotion by rememberUpdatedState(reducedMotion)
         val latestHasDetail by rememberUpdatedState(branchAppState.hasDetailContent)
         val latestDragRangeDp by rememberUpdatedState(dragRangeDp)
+        val latestRtlOrder by rememberUpdatedState(rightToLeftPaneOrder)
+        val dividerPx = if (rightToLeftPaneOrder) (contentPx - currentMiddlePx).coerceAtLeast(0f) else currentMiddlePx
+        val latestDividerPx by rememberUpdatedState(dividerPx)
+        val tripleTapModifier = rememberTripleTapModifier(
+            enabled = rightSlot == RightPaneSlot.Empty && onTogglePaneOrder != null && !branchAppState.isFullScreenReading,
+            onTripleTap = { onTogglePaneOrder?.invoke() },
+        )
+
+        val listPane: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+            if (!branchAppState.isFullScreenReading && currentMiddlePx > 0.5f) {
+                Box(
+                    Modifier.width(currentMiddleDp)
+                        .fillMaxHeight()
+                        .paneVerticalScrollObserver(
+                            enabled = autoFocusEnabledHere && !controller.isGestureDragging,
+                            onVerticalDrag = {
+                                autoFocusActive = true
+                                autoFocusCollapsed = false
+                            },
+                        )
+                        .semantics { isTraversalGroup = true; paneTitle = listPaneTitle },
+                ) {
+                    val listMenu = if (paneLayout.isSidebarHidden && openSidebar != null) {
+                        RootSidebarMenuSpec(openSidebar, sidebarUnreadCount)
+                    } else {
+                        null
+                    }
+                    CompositionLocalProvider(
+                        LocalDensity provides listDensity,
+                        LocalRootSidebarMenuSpec provides listMenu,
+                        LocalPaneGlassState provides middleGlassState,
+                    ) {
+                        if (destination == ShellDestination.Forum) {
+                            forumMovable(branchAppState.activeForumSource, forumChromeSpec, contentPadding)
+                        } else {
+                            secondaryMovableFor(branchSidebarEntry)(branchSidebarEntry, false, null, contentPadding)
+                        }
+                    }
+                }
+            }
+        }
+        val detailPane: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+            Box(
+                Modifier.weight(1f)
+                    .fillMaxHeight()
+                    .paneTwoFingerSpread(
+                        enabled = isActiveDestination && branchAppState.hasDetailContent &&
+                            !branchAppState.isFullScreenReading && fullScreenToggle != null,
+                        onSpread = { fullScreenToggle?.onToggle?.invoke() },
+                    )
+                    .then(tripleTapModifier)
+                    .semantics { isTraversalGroup = true; paneTitle = detailPaneTitle },
+            ) {
+                if (isActiveDestination) {
+                    CompositionLocalProvider(
+                        LocalHiGlassSuspended provides (LocalHiGlassSuspended.current || rightPaneOverlay != null),
+                        LocalPaneGlassState provides rightPaneGlassState,
+                    ) {
+                        RenderRightSlot(rightSlot, detailPanePadding)
+                    }
+                    rightPaneOverlay?.invoke()
+                }
+            }
+        }
 
         Box(
             modifier = modifier
@@ -690,73 +756,30 @@ fun MultiPaneReadingContainer(
                     getReducedMotion = { latestReducedMotion },
                     getHasDetailContent = { latestHasDetail },
                     getDragRangeDp = { latestDragRangeDp },
-                    getDividerX = { latestMiddlePx },
+                    getDividerX = { latestDividerPx },
                     getContentWidthPx = { latestContentPx },
                     getOnPersistSplit = { val commit = latestOnSplitChange; { s -> localActivePreset = s; commit(s) } },
                     getOnPersistWidth = { val commit = latestOnMiddleWidthChange; { w -> localActivePreset = null; commit(w) } },
                     onManualAdjust = { if (autoFocusEnabledHere) autoFocusActive = false },
+                    getMirrored = { latestRtlOrder },
                 ),
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
-                if (!branchAppState.isFullScreenReading && currentMiddlePx > 0.5f) {
-                    Box(
-                        Modifier.width(currentMiddleDp)
-                            .fillMaxHeight()
-                            .paneVerticalScrollObserver(
-                                enabled = autoFocusEnabledHere && !controller.isGestureDragging,
-                                onVerticalDrag = {
-                                    autoFocusActive = true
-                                    autoFocusCollapsed = false
-                                },
-                            )
-                            .semantics { isTraversalGroup = true; paneTitle = listPaneTitle },
-                    ) {
-                        val listMenu = if (paneLayout.isSidebarHidden && openSidebar != null) {
-                            RootSidebarMenuSpec(openSidebar, sidebarUnreadCount)
-                        } else {
-                            null
-                        }
-                        CompositionLocalProvider(
-                            LocalDensity provides listDensity,
-                            LocalRootSidebarMenuSpec provides listMenu,
-                            LocalPaneGlassState provides middleGlassState,
-                        ) {
-                            if (destination == ShellDestination.Forum) {
-                                forumMovable(branchAppState.activeForumSource, forumChromeSpec, contentPadding)
-                            } else {
-                                secondaryMovableFor(branchSidebarEntry)(branchSidebarEntry, false, null, contentPadding)
-                            }
-                        }
-                    }
-                }
-                Box(
-                    Modifier.weight(1f)
-                        .fillMaxHeight()
-                        .paneTwoFingerSpread(
-                            enabled = isActiveDestination && branchAppState.hasDetailContent &&
-                                !branchAppState.isFullScreenReading && fullScreenToggle != null,
-                            onSpread = { fullScreenToggle?.onToggle?.invoke() },
-                        )
-                        .semantics { isTraversalGroup = true; paneTitle = detailPaneTitle },
-                ) {
-                    if (isActiveDestination) {
-                        CompositionLocalProvider(
-                            LocalHiGlassSuspended provides (LocalHiGlassSuspended.current || rightPaneOverlay != null),
-                            LocalPaneGlassState provides rightPaneGlassState,
-                        ) {
-                            RenderRightSlot(rightSlot, detailPanePadding)
-                        }
-                        rightPaneOverlay?.invoke()
-                    }
+                if (rightToLeftPaneOrder) {
+                    detailPane(this)
+                    listPane(this)
+                } else {
+                    listPane(this)
+                    detailPane(this)
                 }
             }
             if (!branchAppState.isFullScreenReading) {
                 val handleW = with(density) { PANE_DIVIDER_HIT_WIDTH.toPx() }
-                val handleOffsetPx = (currentMiddlePx - handleW / 2f).coerceIn(0f, (contentPx - handleW).coerceAtLeast(0f)).roundToInt()
-                val lineOffsetPx = (currentMiddlePx - handleOffsetPx).coerceIn(0f, (handleW - 1f).coerceAtLeast(0f)).roundToInt()
+                val handleOffsetPx = (dividerPx - handleW / 2f).coerceIn(0f, (contentPx - handleW).coerceAtLeast(0f)).roundToInt()
+                val lineOffsetPx = (dividerPx - handleOffsetPx).coerceIn(0f, (handleW - 1f).coerceAtLeast(0f)).roundToInt()
                 PaneDividerLine(
                     active = controller.isGestureDragging || isDividerFocused,
-                    modifier = Modifier.align(Alignment.CenterStart).offset { IntOffset(currentMiddlePx.roundToInt(), 0) },
+                    modifier = Modifier.align(Alignment.CenterStart).offset { IntOffset(dividerPx.roundToInt(), 0) },
                 )
                 if (!settingsTwoToThree) {
                     PaneDividerHandle(

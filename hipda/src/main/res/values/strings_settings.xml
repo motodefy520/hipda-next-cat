@@ -25,6 +25,9 @@
     <string name="settings_thread_list_layout_title">列表布局</string>
     <string name="settings_thread_list_layout_standard">标准</string>
     <string name="settings_thread_list_layout_avatar">头像</string>
+    <string name="settings_pane_order_title">左右手模式</string>
+    <string name="settings_pane_order_left">左手</string>
+    <string name="settings_pane_order_right">右手</string>
     <string name="settings_thread_list_zebra_title">列表斑马格</string>
     <string name="settings_font_size_title">字号</string>
     <string name="settings_font_size_decrease">减小字号</string>
@@ -124,9 +127,11 @@
     <string name="settings_ocr_service_bilibili">B站模型</string>
     <string name="settings_ocr_service_ocrspace_baidu">OCR.space+百度</string>
     <string name="settings_ocr_service_siliconflow">硅基流动</string>
-    <string name="settings_ocr_service_summary">默认 B站模型（Index-Translate-9B，失效时自动回退 OCR.space+百度、硅基流动）；也可手动切换。不同字块以 6 个空格分隔</string>
+    <string name="settings_ocr_service_summary">默认 B站模型（Index-Translate-9B，失效时自动回退 OCR.space+百度、硅基流动）；OCR.space 固定 Engine 2 可填自有 free key（留空用 helloworld）；识别结果为中文时不翻译；不同字块以 6 个空格分隔</string>
     <string name="settings_ocr_sf_key">SiliconFlow API Key</string>
     <string name="settings_ocr_sf_key_hint">请输入 sk- 开头的密钥（加密保存）</string>
     <string name="settings_ocr_sf_ocr_model">OCR 模型 ID</string>
     <string name="settings_ocr_sf_translate_model">翻译模型 ID</string>
+    <string name="settings_ocr_ocrspace_key">OCR.space Free API Key（可留空）</string>
+    <string name="settings_ocr_ocrspace_key_hint">留空使用公共 helloworld；固定调用 Engine 2</string>
 </resources>

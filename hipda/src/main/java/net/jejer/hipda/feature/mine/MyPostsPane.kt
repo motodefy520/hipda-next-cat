@@ -20,6 +20,7 @@ import net.jejer.hipda.feature.common.LocalPaneSnackbarController
 import net.jejer.hipda.feature.common.ThreadNavArgs
 import net.jejer.hipda.ui.designsystem.HI_HIGHLIGHTER_TAB_ROW_HEIGHT
 import net.jejer.hipda.ui.designsystem.HiHighlighterTab
+import net.jejer.hipda.ui.designsystem.hiTopSafeBar
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 
@@ -50,28 +51,17 @@ fun MyPostsPane(
     val isScrolled by rememberListScrolled(activeListState)
     val scrollToTop = rememberHiScrollToTopAction(activeListState)
     val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
+    // 顶栏（含主题/回复标签行）叠在列表上方，列表从玻璃顶栏下方开始滚动，样本源覆盖顶栏位置才能显示液态玻璃模糊。
+    val topBarHeight = WindowInsets.hiTopSafeBar.asPaddingValues().calculateTopPadding() + 48.dp +
+        if (!isSidebar) HI_HIGHLIGHTER_TAB_ROW_HEIGHT else 0.dp
 
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
-        MineSolidTopBar(title, isScrolled, showBack, onBack, onScrollToTop = scrollToTop, bottomSlot = if (!isSidebar) {
-            {
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = HI_HIGHLIGHTER_TAB_ROW_HEIGHT).selectableGroup(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HiHighlighterTab(stringResource(R.string.mine_tab_threads), isThreads, {
-                        if (!isThreads) { viewModel.selectTab(MyPostsTab.Threads); onSelectMineEntry(ShellSidebarEntry.MyThreads) }
-                    }, Modifier.weight(1f))
-                    HiHighlighterTab(stringResource(R.string.mine_tab_replies), !isThreads, {
-                        if (isThreads) { viewModel.selectTab(MyPostsTab.Replies); onSelectMineEntry(ShellSidebarEntry.MyReplies) }
-                    }, Modifier.weight(1f))
-                }
-            }
-        } else null)
+    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
         MinePaginatedList(
             uiState.tabState(activeTab), uiState.challengeState,
             stringResource(if (isThreads) R.string.mine_empty_my_threads else R.string.mine_empty_my_replies),
             activeListState, contentPadding, MyPostRow::key, { viewModel.refresh(activeTab) },
-            { viewModel.loadMore(activeTab) }, { viewModel.retry(activeTab, it) }, onOpenLogin, Modifier.weight(1f), uiState.isSignedIn,
+            { viewModel.loadMore(activeTab) }, { viewModel.retry(activeTab, it) }, onOpenLogin, Modifier.fillMaxSize(), uiState.isSignedIn,
+            topOverlayPadding = topBarHeight,
         ) { item, _ ->
             val navArgs = ThreadNavArgs(item.tid, item.title, forumName = item.forumName, targetPid = item.pid)
             MineThreadRow(
@@ -85,5 +75,28 @@ fun MyPostsPane(
                 onOpenThread(navArgs)
             }
         }
+        MineSolidTopBar(
+            title = title,
+            isScrolled = isScrolled,
+            showBack = showBack,
+            onBack = onBack,
+            onScrollToTop = scrollToTop,
+            bottomSlot = if (!isSidebar) {
+                {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = HI_HIGHLIGHTER_TAB_ROW_HEIGHT).selectableGroup(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HiHighlighterTab(stringResource(R.string.mine_tab_threads), isThreads, {
+                            if (!isThreads) { viewModel.selectTab(MyPostsTab.Threads); onSelectMineEntry(ShellSidebarEntry.MyThreads) }
+                        }, Modifier.weight(1f))
+                        HiHighlighterTab(stringResource(R.string.mine_tab_replies), !isThreads, {
+                            if (isThreads) { viewModel.selectTab(MyPostsTab.Replies); onSelectMineEntry(ShellSidebarEntry.MyReplies) }
+                        }, Modifier.weight(1f))
+                    }
+                }
+            } else null,
+            modifier = Modifier.align(Alignment.TopStart),
+        )
     }
 }

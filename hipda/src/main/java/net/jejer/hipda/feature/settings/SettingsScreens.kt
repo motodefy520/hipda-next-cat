@@ -433,6 +433,14 @@ private fun LazyListScope.appearanceItems(settings: AppSettings, isDynamicColorS
                 ),
                 settings.threadListLayout, vm::setThreadListLayout,
             )
+            SegmentedSettingBlock(
+                stringResource(R.string.settings_pane_order_title),
+                listOf(
+                    PaneOrder.LEFT_HAND to stringResource(R.string.settings_pane_order_left),
+                    PaneOrder.RIGHT_HAND to stringResource(R.string.settings_pane_order_right),
+                ),
+                settings.paneOrder, vm::setPaneOrder,
+            )
             if (!isEffectivePureBlack) {
                 SwitchSettingRow(stringResource(R.string.settings_thread_list_zebra_title), null, settings.threadListZebra, vm::setThreadListZebra)
             }
@@ -516,6 +524,21 @@ private fun LazyListScope.appearanceItems(settings: AppSettings, isDynamicColorS
                             onValueChange = { coordinator.saveSiliconFlowConfig(sfConfig.copy(translateModel = it)) },
                             label = stringResource(R.string.settings_ocr_sf_translate_model),
                             singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                } else if (settings.ocrServiceProvider == OcrServiceProvider.OCR_SPACE_BAIDU) {
+                    Column(
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        HiFilledTextField(
+                            value = sfConfig.ocrSpaceKey,
+                            onValueChange = { coordinator.saveSiliconFlowConfig(sfConfig.copy(ocrSpaceKey = it)) },
+                            label = stringResource(R.string.settings_ocr_ocrspace_key),
+                            placeholder = { Text(stringResource(R.string.settings_ocr_ocrspace_key_hint)) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }

@@ -33,6 +33,9 @@ open class FakeSettingsRepository(
     override suspend fun setThreadListLayout(layout: ThreadListLayout) =
         state.update { it.copy(threadListLayout = layout) }
 
+    override suspend fun setPaneOrder(order: PaneOrder) =
+        state.update { it.copy(paneOrder = order) }
+
     override suspend fun setThreadListZebra(enabled: Boolean) =
         state.update { it.copy(threadListZebra = enabled) }
 

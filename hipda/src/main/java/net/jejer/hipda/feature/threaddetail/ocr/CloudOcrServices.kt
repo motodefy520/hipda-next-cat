@@ -22,15 +22,17 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/** Encrypted SiliconFlow credentials and editable model IDs. */
+/** Encrypted SiliconFlow credentials / editable model IDs + optional OCR.space free API key. */
 data class SiliconFlowConfig(
     val apiKey: String = "",
     val ocrModel: String = DEFAULT_OCR_MODEL,
     val translateModel: String = DEFAULT_TRANSLATE_MODEL,
+    val ocrSpaceKey: String = "",
 ) {
     companion object {
         const val DEFAULT_OCR_MODEL: String = "PaddlePaddle/PaddleOCR-VL-1.5"
         const val DEFAULT_TRANSLATE_MODEL: String = "tencent/Hunyuan-MT-7B"
+        const val DEFAULT_OCR_SPACE_KEY: String = "helloworld"
     }
 }
 
@@ -70,14 +72,14 @@ internal class CloudOcrServices(
             val primary = runCatching { bilibiliIndexTranslate(bitmap) }.getOrNull()
             if (primary != null) primary
             else {
-                val fallback1 = runCatching { ocrSpaceAndBaidu(bitmap) }.getOrNull()
+                val fallback1 = runCatching { ocrSpaceAndBaidu(bitmap, siliconFlowConfig.ocrSpaceKey) }.getOrNull()
                 if (fallback1 != null) fallback1
                 else if (siliconFlowConfig.apiKey.isNotBlank()) {
                     runCatching { siliconFlow(bitmap, siliconFlowConfig) }.getOrNull()
                 } else null
             }
         }
-        OcrServiceProvider.OCR_SPACE_BAIDU -> runCatching { ocrSpaceAndBaidu(bitmap) }.getOrNull()
+        OcrServiceProvider.OCR_SPACE_BAIDU -> runCatching { ocrSpaceAndBaidu(bitmap, siliconFlowConfig.ocrSpaceKey) }.getOrNull()
         OcrServiceProvider.SILICONFLOW -> if (siliconFlowConfig.apiKey.isNotBlank()) {
             runCatching { siliconFlow(bitmap, siliconFlowConfig) }.getOrNull()
         } else null
@@ -117,12 +119,13 @@ internal class CloudOcrServices(
         return parseBilibiliParagraphs(content)
     }
 
-    /** OCR.space keyless public key + Baidu web translation for non-Chinese text. */
-    internal suspend fun ocrSpaceAndBaidu(bitmap: Bitmap): CloudOcrOutcome {
-        val jpeg = bitmap.toJpegBytes(MAX_IMAGE_BYTES - 8_192)
+    /** OCR.space (Engine 2) with user free key or `helloworld` fallback + Baidu translation for non-Chinese text. */
+    internal suspend fun ocrSpaceAndBaidu(bitmap: Bitmap, ocrSpaceKey: String = ""): CloudOcrOutcome {
+        val jpeg = bitmap.toJpegBytes(MAX_UPLOAD_IMAGE_BYTES - 8_192)
+        val effectiveKey = ocrSpaceKey.trim().ifEmpty { SiliconFlowConfig.DEFAULT_OCR_SPACE_KEY }
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
-            .addFormDataPart("apikey", OCR_SPACE_PUBLIC_KEY)
+            .addFormDataPart("apikey", effectiveKey)
             .addFormDataPart("language", "auto")
             .addFormDataPart("isOverlayRequired", "false")
             .addFormDataPart("OCREngine", "2")
@@ -226,10 +229,11 @@ internal class CloudOcrServices(
         private const val BILIBILI_UA = "Index-Translate-Client/1.0"
         private const val BILIBILI_PROMPT =
             "先原样输出图片中的文字，再翻译成中文。输出两段，第一段原文，第二段译文，不要解释。"
-        private const val OCR_SPACE_PUBLIC_KEY = "helloworld"
+        private const val OCR_SPACE_PUBLIC_KEY = SiliconFlowConfig.DEFAULT_OCR_SPACE_KEY
         private const val SILICONFLOW_URL = "https://api.siliconflow.cn/v1/chat/completions"
         private const val MAX_IMAGE_LONG_EDGE = 1600
-        private const val MAX_IMAGE_BYTES = 1_000_000
+        private const val MIN_IMAGE_LONG_EDGE = 480
+        private const val MAX_UPLOAD_IMAGE_BYTES = 200_000
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
         private const val CHROME_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
@@ -263,13 +267,17 @@ internal class CloudOcrServices(
                 }.trim()
         }
 
-        /** First paragraph is the verbatim OCR text; remaining paragraphs are the Chinese translation. */
+        /**
+         * First paragraph is the verbatim OCR text; remaining paragraphs are the Chinese translation.
+         * When the OCR text itself is already Chinese, translation is skipped and only the original is returned.
+         */
         internal fun parseBilibiliParagraphs(content: String): CloudOcrOutcome {
             val paragraphs = content.split(Regex("\\n\\s*\\n"))
                 .map { it.replace('\r', ' ').replace('\n', ' ').trim() }
                 .filter { it.isNotEmpty() }
             val original = formatOcrBlocks(paragraphs.take(1))
             if (original.isEmpty()) throw IllegalStateException("empty Bilibili OCR result")
+            if (isChineseText(original)) return CloudOcrOutcome(original = original)
             val translation = formatOcrBlocks(paragraphs.drop(1)).takeIf { it.isNotEmpty() }
             return CloudOcrOutcome(
                 original = original,
@@ -278,26 +286,34 @@ internal class CloudOcrServices(
             )
         }
 
-        /** Downscale to <=1600px long edge and JPEG q80 so every provider stays well under 1MB. */
-        internal fun Bitmap.toJpegBytes(maxBytes: Int = MAX_IMAGE_BYTES - 8_192): ByteArray {
-            val longEdge = maxOf(width, height)
-            val scaled = if (longEdge > MAX_IMAGE_LONG_EDGE) {
-                val ratio = MAX_IMAGE_LONG_EDGE.toFloat() / longEdge.toFloat()
-                Bitmap.createScaledBitmap(
-                    this,
-                    (width * ratio).roundToInt().coerceAtLeast(1),
-                    (height * ratio).roundToInt().coerceAtLeast(1),
-                    true,
-                )
-            } else this
-            var quality = 85
-            var bytes = compressJpeg(scaled, quality)
-            while (bytes.size > maxBytes && quality > 45) {
-                quality -= 10
-                bytes = compressJpeg(scaled, quality)
+        /**
+         * Compress the upload image to <= 200KB (200,000 bytes) JPEG before sending to cloud OCR:
+         * starts at <=1600px long edge / q82, lowers JPEG quality first, then progressively shrinks
+         * the long edge down to 480px until the payload fits the 200KB budget.
+         */
+        internal fun Bitmap.toJpegBytes(maxBytes: Int = MAX_UPLOAD_IMAGE_BYTES): ByteArray {
+            var edge = MAX_IMAGE_LONG_EDGE
+            while (true) {
+                val longEdge = maxOf(width, height)
+                val scaled = if (longEdge > edge) {
+                    val ratio = edge.toFloat() / longEdge.toFloat()
+                    Bitmap.createScaledBitmap(
+                        this,
+                        (width * ratio).roundToInt().coerceAtLeast(1),
+                        (height * ratio).roundToInt().coerceAtLeast(1),
+                        true,
+                    )
+                } else this
+                var quality = 82
+                var bytes = compressJpeg(scaled, quality)
+                while (bytes.size > maxBytes && quality > 32) {
+                    quality -= 6
+                    bytes = compressJpeg(scaled, quality)
+                }
+                if (scaled !== this) scaled.recycle()
+                if (bytes.size <= maxBytes || edge <= MIN_IMAGE_LONG_EDGE) return bytes
+                edge = if (edge > MIN_IMAGE_LONG_EDGE * 2) edge * 3 / 4 else MIN_IMAGE_LONG_EDGE
             }
-            if (scaled !== this) scaled.recycle()
-            return bytes
         }
 
         private fun compressJpeg(bitmap: Bitmap, quality: Int): ByteArray {

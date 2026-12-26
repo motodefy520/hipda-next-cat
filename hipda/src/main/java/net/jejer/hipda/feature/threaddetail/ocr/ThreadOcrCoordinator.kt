@@ -19,7 +19,8 @@ import net.jejer.hipda.data.settings.createSiliconFlowConfigStore
 /** 当前 OCR+翻译选项签名：服务提供方 + 硅基流动模型 ID + 是否已填 Key。 */
 internal fun ocrOptionSignature(provider: OcrServiceProvider, config: SiliconFlowConfig): String {
     val keyState = if (config.apiKey.isBlank()) "nokey" else "key"
-    return "${provider.name}:${config.ocrModel.trim()}:${config.translateModel.trim()}:$keyState"
+    val ocrSpaceKeyState = if (config.ocrSpaceKey.isBlank()) "sfree" else "skey"
+    return "${provider.name}:${config.ocrModel.trim()}:${config.translateModel.trim()}:$keyState:$ocrSpaceKeyState"
 }
 
 /** 按 OCR 选项隔离的缓存键（同一图片在不同服务/模型下的结果互不复用）。 */

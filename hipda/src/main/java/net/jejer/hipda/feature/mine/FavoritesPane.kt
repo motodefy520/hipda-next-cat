@@ -23,6 +23,7 @@ import net.jejer.hipda.data.favorite.FavoriteKind
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.ui.designsystem.HI_HIGHLIGHTER_TAB_ROW_HEIGHT
 import net.jejer.hipda.ui.designsystem.HiHighlighterTab
+import net.jejer.hipda.ui.designsystem.hiTopSafeBar
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
 
 /** 「收藏与关注」页面：纯色顶栏 + `收藏 | 关注` 双标签（各自保留滚动位）+ 即时移除与撤销恢复。 */
@@ -74,23 +75,17 @@ internal fun FavoritesScreenContent(
     val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
     val moreLabel = stringResource(R.string.forum_action_more)
     val cs = MaterialTheme.colorScheme
+    // 顶栏（含 收藏/关注 标签行）浮于列表之上，列表从顶栏下方滚动进入玻璃采样区。
+    val topBarHeight = WindowInsets.hiTopSafeBar.asPaddingValues().calculateTopPadding() + 48.dp + HI_HIGHLIGHTER_TAB_ROW_HEIGHT
 
-    Column(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
-        MineSolidTopBar(title, isScrolled, showBack, onBack, onScrollToTop = scrollToTop, bottomSlot = {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = HI_HIGHLIGHTER_TAB_ROW_HEIGHT).selectableGroup(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HiHighlighterTab(stringResource(R.string.mine_tab_favorites), isFav, { if (!isFav) vm?.selectKind(FavoriteKind.FAVORITE) }, Modifier.weight(1f))
-                HiHighlighterTab(stringResource(R.string.mine_tab_attention), !isFav, { if (isFav) vm?.selectKind(FavoriteKind.ATTENTION) }, Modifier.weight(1f))
-            }
-        })
+    Box(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
         MinePaginatedList(
             uiState.tabState(uiState.selectedKind), uiState.challengeState,
             stringResource(if (isFav) R.string.mine_empty_favorites else R.string.mine_empty_attention),
             activeListState, contentPadding, { "${uiState.selectedKind.name}:${it.tid}" },
             { vm?.refresh(uiState.selectedKind) }, { vm?.loadMore(uiState.selectedKind) },
-            { vm?.retry(uiState.selectedKind, it) }, onOpenLogin, Modifier.weight(1f), uiState.isSignedIn,
+            { vm?.retry(uiState.selectedKind, it) }, onOpenLogin, Modifier.fillMaxSize(), uiState.isSignedIn,
+            topOverlayPadding = topBarHeight,
         ) { item, _ ->
             var menuExpanded by remember(uiState.selectedKind, item.tid) { mutableStateOf(false) }
             val navArgs = ThreadNavArgs(item.tid, item.title, forumName = item.forumName)
@@ -126,5 +121,22 @@ internal fun FavoritesScreenContent(
                 }
             }
         }
+        MineSolidTopBar(
+            title = title,
+            isScrolled = isScrolled,
+            showBack = showBack,
+            onBack = onBack,
+            onScrollToTop = scrollToTop,
+            bottomSlot = {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = HI_HIGHLIGHTER_TAB_ROW_HEIGHT).selectableGroup(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HiHighlighterTab(stringResource(R.string.mine_tab_favorites), isFav, { if (!isFav) vm?.selectKind(FavoriteKind.FAVORITE) }, Modifier.weight(1f))
+                    HiHighlighterTab(stringResource(R.string.mine_tab_attention), !isFav, { if (isFav) vm?.selectKind(FavoriteKind.ATTENTION) }, Modifier.weight(1f))
+                }
+            },
+            modifier = Modifier.align(Alignment.TopStart),
+        )
     }
 }

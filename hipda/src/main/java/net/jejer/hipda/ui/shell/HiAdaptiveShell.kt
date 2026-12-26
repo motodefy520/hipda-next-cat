@@ -221,6 +221,7 @@ fun HiAdaptiveShell(
     hideSidebarInThreePane: Boolean = false,
     managesGlassSource: (ShellDestination) -> Boolean = { false },
     middlePaneMaxWidthDp: Int = SHELL_MIDDLE_PANE_MAX_WIDTH_DP,
+    mirrorPanesForRightHand: Boolean = false,
     content: @Composable ShellContentScope.(ShellDestination, PaddingValues) -> Unit,
 ) {
     val windowDpSize = LocalWindowInfo.current.containerDpSize
@@ -422,7 +423,10 @@ fun HiAdaptiveShell(
                 modifier = Modifier
                     .testTag(HiShellTestTags.ContentContainer)
                     .fillMaxSize()
-                    .padding(start = effectiveSidebarWidthDp)
+                    .padding(
+                        start = if (mirrorPanesForRightHand) 0.dp else effectiveSidebarWidthDp,
+                        end = if (mirrorPanesForRightHand) effectiveSidebarWidthDp else 0.dp,
+                    )
                     .semantics {
                         isTraversalGroup = true
                         paneTitle = contentPaneTitle
@@ -510,7 +514,7 @@ fun HiAdaptiveShell(
                         onAccountClick = onAccountClick,
                         onManageForumsClick = onManageForumsClick,
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
+                            .align(if (mirrorPanesForRightHand) Alignment.CenterEnd else Alignment.CenterStart)
                             .width(effectiveSidebarWidthDp),
                     )
                 }

@@ -182,6 +182,7 @@ internal fun Modifier.paneDividerDrag(
     getOnPersistSplit: () -> (PaneSplit) -> Unit,
     getOnPersistWidth: () -> (Int) -> Unit,
     onManualAdjust: () -> Unit = {},
+    getMirrored: () -> Boolean = { false },
 ): Modifier = if (!enabled) this else pointerInput(controller) {
     val touchSlop = viewConfiguration.touchSlop
     val hitW = PANE_DIVIDER_HIT_WIDTH.toPx()
@@ -224,13 +225,15 @@ internal fun Modifier.paneDividerDrag(
                 val maxExpandedPx = range.last * pxPerDp
                 val stepDx = change.position.x - lastX
                 lastX = change.position.x
+                val mirrored = getMirrored()
                 if (stepDx != 0f) {
-                    controller.dragBy(stepDx, dragMinPx, maxExpandedPx)
+                    controller.dragBy(if (mirrored) -stepDx else stepDx, dragMinPx, maxExpandedPx)
                     Snapshot.sendApplyNotifications()
                 }
                 if (!change.pressed) {
                     settled = true
-                    val vx = tracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
+                    val rawVx = tracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
+                    val vx = if (mirrored) -rawVx else rawVx
                     controller.endDrag(vx, range, pxPerDp, hasDetail, velocityThresholdPx, getReducedMotion(), requireNotNull(persistSplit), requireNotNull(persistWidth))
                     Snapshot.sendApplyNotifications()
                     break

@@ -202,18 +202,28 @@ internal fun <T> MinePaginatedList(
     onRefresh: () -> Unit, onLoadMore: () -> Unit, onRetry: (AccessPriority) -> Unit, onOpenLogin: () -> Unit,
     modifier: Modifier = Modifier, isSignedIn: Boolean = true, emptyAction: HiStateAction? = null,
     allowAvatarLayout: Boolean = false,
+    topOverlayPadding: Dp = 0.dp,
     itemContent: @Composable (T, Color) -> Unit,
 ) {
     val listBottomPadding = rememberListBottomPadding(contentPadding)
+    val overlayDir = LocalLayoutDirection.current
+    val overlayPadding = remember(listBottomPadding, topOverlayPadding, overlayDir) {
+        PaddingValues(
+            start = listBottomPadding.calculateStartPadding(overlayDir),
+            top = topOverlayPadding + listBottomPadding.calculateTopPadding(),
+            end = listBottomPadding.calculateEndPadding(overlayDir),
+            bottom = listBottomPadding.calculateBottomPadding(),
+        )
+    }
     val glassState = LocalPaneGlassState.current
     Box(modifier.fillMaxSize()) {
         val showChallenge = tabState.items.isEmpty() && (challengeState !is ChallengeState.Idle || tabState.challengeFailure != null)
         when {
-            !isSignedIn -> Box(Modifier.fillMaxSize().padding(listBottomPadding), Alignment.Center) { HiErrorState(stringResource(R.string.common_error_login_required), action = HiStateAction(stringResource(R.string.common_action_login), onOpenLogin)) }
-            showChallenge -> Box(Modifier.fillMaxSize().padding(listBottomPadding), Alignment.Center) { ChallengeStatusView(challengeState, onRetry, failure = tabState.challengeFailure, errorDetails = tabState.error?.details) }
-            (tabState.isLoading || !tabState.hasLoadedOnce) && tabState.items.isEmpty() && tabState.error == null -> MineListSkeleton(listBottomPadding)
-            tabState.error != null && tabState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(listBottomPadding), Alignment.Center) { HiErrorState(stringResource(tabState.error.messageRes), details = tabState.error.details, action = tabState.error.toStateAction(onRetry, onOpenLogin)) }
-            !tabState.isLoading && tabState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(listBottomPadding), Alignment.Center) { HiEmptyState(emptyMessage, action = emptyAction) }
+            !isSignedIn -> Box(Modifier.fillMaxSize().padding(overlayPadding), Alignment.Center) { HiErrorState(stringResource(R.string.common_error_login_required), action = HiStateAction(stringResource(R.string.common_action_login), onOpenLogin)) }
+            showChallenge -> Box(Modifier.fillMaxSize().padding(overlayPadding), Alignment.Center) { ChallengeStatusView(challengeState, onRetry, failure = tabState.challengeFailure, errorDetails = tabState.error?.details) }
+            (tabState.isLoading || !tabState.hasLoadedOnce) && tabState.items.isEmpty() && tabState.error == null -> MineListSkeleton(overlayPadding)
+            tabState.error != null && tabState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(overlayPadding), Alignment.Center) { HiErrorState(stringResource(tabState.error.messageRes), details = tabState.error.details, action = tabState.error.toStateAction(onRetry, onOpenLogin)) }
+            !tabState.isLoading && tabState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(overlayPadding), Alignment.Center) { HiEmptyState(emptyMessage, action = emptyAction) }
             else -> {
                 val latestState by rememberUpdatedState(tabState); val latestLoadMore by rememberUpdatedState(onLoadMore)
                 LaunchedEffect(listState) {
@@ -260,13 +270,13 @@ internal fun <T> MinePaginatedList(
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val themeState = HiTheme.state
                         val layoutDir = LocalLayoutDirection.current
-                        val rowWidth = (maxWidth - listBottomPadding.calculateStartPadding(layoutDir) - listBottomPadding.calculateEndPadding(layoutDir)).coerceAtLeast(0.dp)
+                        val rowWidth = (maxWidth - overlayPadding.calculateStartPadding(layoutDir) - overlayPadding.calculateEndPadding(layoutDir)).coerceAtLeast(0.dp)
                         val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowWidth, allowAvatarLayout = allowAvatarLayout)
                         CompositionLocalProvider(LocalMineListRowContext provides MineListRowContext(rowWidth, allowAvatarLayout)) {
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier.fillMaxSize().then(glassState?.let(Modifier::hiGlassSource) ?: Modifier),
-                                contentPadding = listBottomPadding,
+                                contentPadding = overlayPadding,
                             ) {
                                 itemsIndexed(items = tabState.items, key = { _, item -> itemKey(item) }) { index, item ->
                                     val rowBg = resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack = false, zebraEnabled = themeState.threadListZebra)
