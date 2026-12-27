@@ -26,7 +26,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -58,6 +60,7 @@ import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.PaneOrder
+import net.jejer.hipda.feature.browser.YouTubeInAppBrowserOpener
 import net.jejer.hipda.feature.common.AttachmentDownloadHandler
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.HiThemeSettingsAdapter
@@ -183,7 +186,8 @@ fun NextAppRoot(
         if (!settings.updateCheckEnabled) hostViewModel.updateController?.cancel()
     }
 
-    // 帖子正文后台预热：启动缓存当前列表前 20 个非置顶帖；打开帖子后台刷新完成后，预热前后各 20 个；已缓存跳过
+    // 帖子正文后台预热：启动缓存当前列表前 16 个非置顶帖；第三栏静止且打开帖子后台刷新完成后，预热前后各 16 个；已缓存跳过；
+    // 预读总量上限 256 条，按预读时间 LRU 淘汰最早内容
     val warmCandidates = remember(forumUiState.items) {
         forumUiState.items.map { WarmCacheCandidate(it.tid, it.summary.isSticky) }
     }
@@ -226,7 +230,7 @@ fun NextAppRoot(
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarController = remember(snackbarHostState) { MultiPaneSnackbarController(snackbarHostState) }
     val resolvedExternalLinkOpener = remember(externalLinkOpener, context) {
-        externalLinkOpener ?: AndroidExternalLinkOpener(context)
+        YouTubeInAppBrowserOpener(context, externalLinkOpener ?: AndroidExternalLinkOpener(context))
     }
     val latestForumServer by rememberUpdatedState(settings.forumServer)
     val postLinkDispatcher = remember(hostViewModel, resolvedExternalLinkOpener, snackbarController, resources) {
@@ -562,6 +566,15 @@ fun NextAppRoot(
                             )
                         },
                         detailContent = { args, chromeSpec, padding, listState, onBack ->
+                            // Report third-pane scroll state so warm-up of ±16 neighbours only runs while idle.
+                            LaunchedEffect(threadWarmCacheController, listState) {
+                                val controller = threadWarmCacheController ?: return@LaunchedEffect
+                                snapshotFlow { listState.isScrollInProgress }
+                                    .collect { controller.setDetailScrolling(it) }
+                            }
+                            DisposableEffect(threadWarmCacheController) {
+                                onDispose { threadWarmCacheController?.setDetailScrolling(false) }
+                            }
                             ThreadDetailPane(
                                 args = args,
                                 chromeSpec = chromeSpec,

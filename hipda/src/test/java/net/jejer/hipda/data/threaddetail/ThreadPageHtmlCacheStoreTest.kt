@@ -65,7 +65,32 @@ class ThreadPageHtmlCacheStoreTest {
             val path = "viewthread.php?tid=444&page=$page"
             store.put("444", store.key(null, "https://www.hipda.org", path), "<html>page $page</html>", "https://x/$path", page.toLong())
         }
-        val files = dir.walkTopDown().filter { it.isFile }.toList()
+        val files = dir.walkTopDown().filter { it.isFile && it.extension == "html" }.toList()
         assertTrue(files.size <= 2)
+    }
+
+    @Test
+    fun lruEvictsEarliestPrefetchedThreadsBeyond256AndSurvivesReopen() {
+        val dir = Files.createTempDirectory("hipda-lru-test").toFile()
+        val store = ThreadPageHtmlCacheStore(dir, maxThreads = 256)
+        for (i in 1..258) {
+            val tid = i.toString()
+            val key = store.key(null, "https://www.hipda.org", "viewthread.php?tid=$tid&page=1")
+            store.put(tid, key, "<html>$i</html>", "https://x/$tid", i.toLong())
+        }
+        assertEquals(256, store.lruTrackedThreadCount())
+        val oldestEvicted = store.key(null, "https://www.hipda.org", "viewthread.php?tid=1&page=1")
+        val newestKept = store.key(null, "https://www.hipda.org", "viewthread.php?tid=258&page=1")
+        assertNull(store.get("1", oldestEvicted))
+        assertEquals("<html>258</html>", store.get("258", newestKept)?.html)
+
+        // Touching an old thread moves it to the most-recently-used end.
+        store.markPrefetched("200", 999_999L)
+        assertEquals("3", store.oldestPrefetchedTid())
+        val reopened = ThreadPageHtmlCacheStore(dir, maxThreads = 256)
+        assertEquals(256, reopened.lruTrackedThreadCount())
+        assertEquals("3", reopened.oldestPrefetchedTid())
+        assertNull(reopened.get("1", oldestEvicted))
+        assertEquals("<html>200</html>", reopened.get("200", store.key(null, "https://www.hipda.org", "viewthread.php?tid=200&page=1"))?.html)
     }
 }

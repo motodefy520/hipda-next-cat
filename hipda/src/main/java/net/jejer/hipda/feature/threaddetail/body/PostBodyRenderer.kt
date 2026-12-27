@@ -33,10 +33,9 @@ import net.jejer.hipda.feature.common.SafeLinkPolicy
 import net.jejer.hipda.feature.threaddetail.interact.QuoteBlock
 import net.jejer.hipda.feature.threaddetail.media.LocalFloorImageIndex
 import net.jejer.hipda.feature.threaddetail.media.PostImageBlock
-import net.jejer.hipda.feature.threaddetail.media.PostVideoBlock
-import net.jejer.hipda.feature.threaddetail.media.extractVideoEmbeds
+import net.jejer.hipda.feature.threaddetail.media.VideoLinkCard
+import net.jejer.hipda.feature.threaddetail.media.VideoLinkResolver
 import net.jejer.hipda.feature.threaddetail.media.hasValidGalleryViewerUrl
-import net.jejer.hipda.feature.threaddetail.media.isVideoOnlyTextBlock
 import net.jejer.hipda.feature.threaddetail.media.resolveImageUrls
 import net.jejer.hipda.feature.threaddetail.ocr.FloorOcrCache
 import net.jejer.hipda.feature.threaddetail.ocr.ImageOcrResultCard
@@ -71,6 +70,7 @@ internal fun buildPostTextBlock(
     fallbackMutedColor: Color,
     darkTheme: Boolean,
     onLinkClick: ((String) -> Unit)? = null,
+    hiddenLinkUrls: Set<String> = emptySet(),
 ): BuiltPostTextBlock {
     val inlineSpecs = LinkedHashMap<String, InlineDrawableSpec>()
     val smallFontSize = (baseFontSize.value * SMALL_FONT_SCALE).sp
@@ -84,6 +84,8 @@ internal fun buildPostTextBlock(
                     withStyle(span.format.toSpanStyle(smallFontSize, backgroundColor, defaultTextColor)) { append(span.text) }
                 }
                 is InlineSpan.Link -> {
+                    // 已替换为视频卡片的链接不再渲染为裸链文字。
+                    if (span.url in hiddenLinkUrls) continue
                     val safeUrl = sanitizePostUrl(span.url)
                     if (safeUrl == null) {
                         if (span.isSmallFont) withStyle(SpanStyle(fontSize = smallFontSize)) { append(span.label) } else append(span.label)
@@ -181,19 +183,15 @@ fun PostBodyRenderer(
         for (block in blocks) {
             when (block) {
                 is ContentBlock.Text -> {
-                    val videos = remember(block) { extractVideoEmbeds(block.spans) }
-                    if (videos.isEmpty()) {
-                        PostTextBlockView(block.spans, resolvedLinkHandler)
-                    } else {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!isVideoOnlyTextBlock(block.spans)) {
-                                PostTextBlockView(block.spans, resolvedLinkHandler)
-                            }
-                            videos.forEach { video ->
-                                key(video.embedUrl) {
-                                    PostVideoBlock(video, onOpenExternal = resolvedLinkHandler)
-                                }
-                            }
+                    val videoLinks = remember(block) { extractVideoLinks(block.spans) }
+                    PostTextBlockView(block.spans, resolvedLinkHandler, hiddenLinkUrls = videoLinks.map { it.first }.toSet())
+                    videoLinks.forEachIndexed { index, (rawUrl, safeUrl) ->
+                        key("$floorPostId:video:$index:$safeUrl") {
+                            VideoLinkCard(
+                                videoUrl = safeUrl,
+                                slotKey = "$floorPostId:video:$index:$rawUrl",
+                                onOpenExternal = resolvedLinkHandler,
+                            )
                         }
                     }
                 }
@@ -220,13 +218,34 @@ fun PostBodyRenderer(
     }
 }
 
+/** 提取正文中需要替换为视频卡片的链接：返回 (原始 url, 净化后 url)，按视频去重键去重。 */
+internal fun extractVideoLinks(spans: List<InlineSpan>): List<Pair<String, String>> {
+    val seen = LinkedHashSet<String>()
+    val result = ArrayList<Pair<String, String>>()
+    for (span in spans) {
+        if (span !is InlineSpan.Link) continue
+        val safe = SafeLinkPolicy.sanitizeHttpUrl(span.url) ?: continue
+        val videoKey = when {
+            VideoLinkResolver.isBilibiliUrl(safe) -> VideoLinkResolver.bilibiliKey(safe) ?: safe
+            VideoLinkResolver.isYouTubeUrl(safe) -> VideoLinkResolver.youTubeKey(safe) ?: safe
+            else -> continue
+        }
+        if (seen.add(videoKey)) result.add(span.url to safe)
+    }
+    return result
+}
+
 @Composable
-private fun PostTextBlockView(spans: List<InlineSpan>, onLinkClick: (String) -> Unit) {
+private fun PostTextBlockView(
+    spans: List<InlineSpan>,
+    onLinkClick: (String) -> Unit,
+    hiddenLinkUrls: Set<String> = emptySet(),
+) {
     val cs = MaterialTheme.colorScheme
     val darkTheme = HiTheme.state.darkTheme
     val bodyStyle = HiTheme.typography.postBody
-    val built = remember(spans, bodyStyle.fontSize, cs.background, cs.onSurface, cs.primary, cs.onSurfaceVariant, darkTheme, onLinkClick) {
-        buildPostTextBlock(spans, bodyStyle.fontSize, cs.background, cs.onSurface, cs.primary, cs.onSurfaceVariant, darkTheme, onLinkClick)
+    val built = remember(spans, bodyStyle.fontSize, cs.background, cs.onSurface, cs.primary, cs.onSurfaceVariant, darkTheme, onLinkClick, hiddenLinkUrls) {
+        buildPostTextBlock(spans, bodyStyle.fontSize, cs.background, cs.onSurface, cs.primary, cs.onSurfaceVariant, darkTheme, onLinkClick, hiddenLinkUrls)
     }
     if (built.annotatedString.isEmpty()) return
     val inlineContent = remember(built.inlineSpecs, bodyStyle.fontSize) { buildInlineTextContentMap(built.inlineSpecs, bodyStyle.fontSize) }

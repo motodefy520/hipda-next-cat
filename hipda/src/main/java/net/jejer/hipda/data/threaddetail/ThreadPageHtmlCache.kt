@@ -26,6 +26,10 @@ class ThreadPageHtmlCache @Inject constructor(
         savedAtMs: Long,
     ) = store.put(tid, key, html, finalUrl, savedAtMs)
 
+    fun markPrefetched(tid: String, nowMs: Long) = store.markPrefetched(tid, nowMs)
+
+    fun lruTrackedThreadCount(): Int = store.lruTrackedThreadCount()
+
     fun invalidateThread(tid: String) = store.invalidateThread(tid)
 
     companion object {

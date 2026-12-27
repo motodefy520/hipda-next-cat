@@ -107,10 +107,8 @@
     <string name="thread_detail_ocr_no_text">未识别到文字</string>
     <string name="thread_detail_ocr_translating">正在翻译…</string>
     <string name="thread_detail_ocr_translation_unavailable">译文暂不可用</string>
-
-    <!-- 帖子内嵌视频 -->
-    <string name="thread_detail_video_load_failed">视频加载失败，点击在浏览器打开</string>
-    <string name="thread_detail_video_player_desc">%1$s 内嵌视频播放器</string>
+    <string name="thread_detail_ocr_copy_original">复制原文</string>
+    <string name="thread_detail_ocr_copy_translation">复制译文</string>
 
     <!-- 发给 Muse（全帖导出与草稿回填） -->
     <string name="thread_detail_menu_send_to_muse">发给 Muse</string>
@@ -140,4 +138,22 @@
     <string name="thread_detail_action_cancel_load">取消加载</string>
     <string name="thread_detail_offline_cache_notice">网络不可用，已显示本地缓存内容</string>
     <string name="thread_detail_background_updated">已同步 %1$d 条新回复</string>
+
+    <!-- 帖子内视频链接卡片（哔哩哔哩原生页内播放 / YouTube 应用内浏览器） -->
+    <string name="thread_detail_bili_video">哔哩哔哩视频</string>
+    <string name="thread_detail_bili_badge">哔哩哔哩视频</string>
+    <string name="thread_detail_bili_play_hint">点击在页内播放</string>
+    <string name="thread_detail_bili_parsing">正在解析视频…</string>
+    <string name="thread_detail_bili_failed">视频加载失败</string>
+    <string name="thread_detail_bili_open_browser">在浏览器打开</string>
+    <string name="thread_detail_bili_collapse">收起视频</string>
+    <string name="thread_detail_video_retry">重试</string>
+    <string name="thread_detail_video_copied">已复制</string>
+    <string name="thread_detail_video_fullscreen">全屏</string>
+    <string name="thread_detail_video_close_fullscreen">关闭全屏</string>
+    <string name="thread_detail_video_play_hint">点击在页内播放</string>
+    <string name="thread_detail_youtube_badge">YouTube 视频</string>
+    <string name="thread_detail_youtube_play_hint">点击在应用内播放</string>
+    <string name="thread_detail_video_close">关闭</string>
+    <string name="thread_detail_video_page_failed">页面加载失败</string>
 </resources>

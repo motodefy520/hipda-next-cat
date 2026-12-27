@@ -15,6 +15,7 @@ import kotlin.math.max
 class ThreadPageHtmlCacheStore(
     private val rootDir: File,
     private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    private val maxThreads: Int = DEFAULT_MAX_LRU_THREADS,
 ) {
     data class Entry(
         val html: String,
@@ -22,9 +23,18 @@ class ThreadPageHtmlCacheStore(
         val savedAtMs: Long,
     )
 
+    /** Last prefetch/access time per tid, persisted so LRU survives process restarts. */
+    private val prefetchedAt = LinkedHashMap<String, Long>()
+    private val indexFile: File get() = File(rootDir, LRU_INDEX_NAME)
+
+    init {
+        loadLruIndex()
+    }
+
     fun key(uid: String?, forumServer: String, relativePath: String): String =
         sha256("${uid ?: GUEST_UID}\n$forumServer\n$relativePath")
 
+    @Synchronized
     fun get(tid: String, key: String): Entry? {
         val file = entryFile(tid, key)
         if (!file.isFile) return null
@@ -34,9 +44,11 @@ class ThreadPageHtmlCacheStore(
             null
         }
         if (entry == null) file.delete()
+        else touch(tid, maxOf(entry.savedAtMs, prefetchedAt[tid] ?: 0L))
         return entry
     }
 
+    @Synchronized
     fun put(
         tid: String,
         key: String,
@@ -57,15 +69,79 @@ class ThreadPageHtmlCacheStore(
         } catch (_: Exception) {
             temp.delete()
         }
+        touch(tid, savedAtMs)
         trim()
+        trimLruThreads()
     }
 
+    /** Records the prefetch/access timestamp of [tid] for LRU eviction. */
+    @Synchronized
+    fun markPrefetched(tid: String, nowMs: Long) {
+        touch(tid, nowMs)
+        trimLruThreads()
+    }
+
+    @Synchronized
+    fun lruTrackedThreadCount(): Int = prefetchedAt.size
+
+    @Synchronized
+    fun oldestPrefetchedTid(): String? = prefetchedAt.entries.minByOrNull { it.value }?.key
+
+    @Synchronized
     fun invalidateThread(tid: String) {
         deleteRecursively(threadDir(tid))
+        prefetchedAt.remove(tid)
+        saveLruIndex()
     }
 
+    @Synchronized
     fun invalidateAll() {
         deleteRecursively(rootDir)
+        prefetchedAt.clear()
+    }
+
+    /** Updates timestamp and moves [tid] to the most-recently-used end. */
+    private fun touch(tid: String, nowMs: Long) {
+        prefetchedAt.remove(tid)
+        prefetchedAt[tid] = nowMs
+        saveLruIndex()
+    }
+
+    /** Evicts the earliest prefetched thread directories once more than [maxThreads] are tracked. */
+    private fun trimLruThreads() {
+        if (maxThreads <= 0) return
+        while (prefetchedAt.size > maxThreads) {
+            val oldest = prefetchedAt.entries.minByOrNull { it.value } ?: break
+            prefetchedAt.remove(oldest.key)
+            deleteRecursively(threadDir(oldest.key))
+        }
+        saveLruIndex()
+    }
+
+    private fun loadLruIndex() {
+        val file = indexFile
+        if (!file.isFile) return
+        runCatching {
+            file.readLines(Charsets.UTF_8).forEach { line ->
+                val parts = line.split('\t')
+                if (parts.size == 2) {
+                    val tid = parts[0].trim()
+                    val at = parts[1].trim().toLongOrNull()
+                    if (tid.isNotEmpty() && at != null && threadDir(tid).isDirectory) {
+                        prefetchedAt[tid] = at
+                    }
+                }
+            }
+        }
+    }
+
+    private fun saveLruIndex() {
+        runCatching {
+            val content = buildString {
+                for ((tid, at) in prefetchedAt) append(tid).append('\t').append(at).append('\n')
+            }
+            indexFile.writeText(content, Charsets.UTF_8)
+        }
     }
 
     private fun parseEntry(raw: String): Entry? {
@@ -103,7 +179,9 @@ class ThreadPageHtmlCacheStore(
 
     companion object {
         const val GUEST_UID: String = "guest"
-        const val DEFAULT_MAX_ENTRIES: Int = 240
+        const val DEFAULT_MAX_ENTRIES: Int = 1024
+        const val DEFAULT_MAX_LRU_THREADS: Int = 256
+        const val LRU_INDEX_NAME: String = "lru_index.tsv"
         private val WRITE_SEQ = AtomicLong(0L)
         const val FRESH_TTL_MS: Long = 5L * 60L * 1000L
         const val STALE_TTL_MS: Long = 24L * 60L * 60L * 1000L

@@ -10,18 +10,18 @@ class ThreadWarmCacheSelectionTest {
         range.map { WarmCacheCandidate(tid = it.toString(), isSticky = it.toString() in stickyTids) }
 
     @Test
-    fun initialSkipsStickyThreadsAndKeepsFirstTwenty() {
+    fun initialSkipsStickyThreadsAndKeepsFirstSixteen() {
         val items = candidates(1..30, stickyTids = setOf("1", "3", "5"))
         val tids = ThreadWarmCacheSelection.initialTids(items)
-        assertEquals(20, tids.size)
+        assertEquals(16, tids.size)
         assertTrue(tids.none { it in setOf("1", "3", "5") })
         assertEquals("2", tids.first())
-        assertEquals("23", tids.last())
+        assertEquals("19", tids.last())
 
-        // 20 non-sticky threads remain even if many sticky threads sit on top.
+        // 16 non-sticky threads remain even if many sticky threads sit on top.
         val manySticky = candidates(1..40, stickyTids = (1..10).map(Int::toString).toSet())
         val withSticky = ThreadWarmCacheSelection.initialTids(manySticky)
-        assertEquals(20, withSticky.size)
+        assertEquals(16, withSticky.size)
         assertEquals("11", withSticky.first())
         assertTrue(withSticky.none { it.toInt() <= 10 })
     }
@@ -49,13 +49,13 @@ class ThreadWarmCacheSelectionTest {
     }
 
     @Test
-    fun followingReturnsNextTenNonStickyThreadsAfterCurrent() {
-        val items = candidates(1..30, stickyTids = setOf("6"))
+    fun followingReturnsNextSixteenNonStickyThreadsAfterCurrent() {
+        val items = candidates(1..40, stickyTids = setOf("6"))
         val tids = ThreadWarmCacheSelection.followingTids(items, currentTid = "4")
-        assertEquals(10, tids.size)
+        assertEquals(16, tids.size)
         assertEquals("5", tids.first())
         assertTrue("6" !in tids)
-        assertEquals("15", tids.last())
+        assertEquals("21", tids.last())
     }
 
     @Test
@@ -81,12 +81,12 @@ class ThreadWarmCacheSelectionTest {
     }
 
     @Test
-    fun aroundTidsTakesTwentyBeforeAndAfterCurrentNearestFirst() {
+    fun aroundTidsTakesSixteenBeforeAndAfterCurrentNearestFirst() {
         val items = candidates(1..60)
         val tids = ThreadWarmCacheSelection.aroundTids(items, "35")
-        assertEquals(40, tids.size)
-        assertEquals((15..34).map(Int::toString), tids.take(20))
-        assertEquals((36..55).map(Int::toString), tids.drop(20))
+        assertEquals(32, tids.size)
+        assertEquals((19..34).map(Int::toString), tids.take(16))
+        assertEquals((36..51).map(Int::toString), tids.drop(16))
     }
 
     @Test

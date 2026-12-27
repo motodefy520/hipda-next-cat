@@ -20,7 +20,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -52,12 +51,8 @@ internal fun ImageOcrResultCard(
     val snackbarController = LocalPaneSnackbarController.current
     val copiedMessage = stringResource(R.string.thread_detail_snackbar_copied)
     if (result.original.isBlank() && !result.recognizing && !result.noText) return
-    val copyText = remember(result.original, result.translation) {
-        buildList {
-            if (result.original.isNotBlank()) add(result.original)
-            if (!result.translation.isNullOrBlank()) add(result.translation)
-        }.joinToString("\n")
-    }
+    val originalText = result.original
+    val translationText = result.translation.orEmpty()
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = HiShapeTokens.Small,
@@ -121,22 +116,42 @@ internal fun ImageOcrResultCard(
                     color = cs.onSurfaceVariant,
                 )
             }
-            if (copyText.isNotBlank()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(
-                        onClick = {
-                            if (copyOcrTextToClipboard(context, copyText)) {
-                                scope.launch { snackbarController.show(copiedMessage, PaneSnackbarTarget.DetailPane) }
-                            }
-                        },
-                        shape = HiShapeTokens.Small,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 36.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.thread_detail_menu_copy),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+            if (originalText.isNotBlank() || translationText.isNotBlank()) {
+                fun copyAndNotify(text: String) {
+                    if (copyOcrTextToClipboard(context, text)) {
+                        scope.launch { snackbarController.show(copiedMessage, PaneSnackbarTarget.DetailPane) }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (originalText.isNotBlank()) {
+                        TextButton(
+                            onClick = { copyAndNotify(originalText) },
+                            shape = HiShapeTokens.Small,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 36.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.thread_detail_ocr_copy_original),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                    if (translationText.isNotBlank()) {
+                        TextButton(
+                            onClick = { copyAndNotify(translationText) },
+                            shape = HiShapeTokens.Small,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 36.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.thread_detail_ocr_copy_translation),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
                 }
             }

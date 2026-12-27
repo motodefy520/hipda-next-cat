@@ -38,6 +38,7 @@ class DefaultThreadListRepository @Inject constructor(
     private val blacklistRepository: BlacklistRepository,
     private val browseHistoryDao: BrowseHistoryDao,
     private val notifyRepository: NotifyRepository,
+    private val listPreviewCache: ThreadListPreviewCache? = null,
 ) : ThreadListRepository {
 
     private val cacheEntries = ConcurrentHashMap<ThreadListQuery, QueryCacheEntry>()
@@ -94,6 +95,7 @@ class DefaultThreadListRepository @Inject constructor(
         val entry = entryFor(validated.canonicalQuery)
         return entry.mutex.withLock {
             entry.state.update { it.copy(isLoading = true, isLoadingMore = false, error = null) }
+            publishCachedStartupPreview(validated.canonicalQuery, entry)
             try {
                 val result = loadPageInternal(
                     query = validated.canonicalQuery,
@@ -130,6 +132,37 @@ class DefaultThreadListRepository @Inject constructor(
                 entry.state.update { if (it.isLoading) it.copy(isLoading = false) else it }
             }
         }
+    }
+
+    /** Publishes up to 16 cached thread-list rows immediately so app startup never waits on the network. */
+    private suspend fun publishCachedStartupPreview(query: ThreadListQuery, entry: QueryCacheEntry) {
+        val cache = listPreviewCache ?: return
+        val settings = settingsRepository.settings.first()
+        val cacheKey = cache.key(query, authRepository.currentAccount.value?.uid, settings.forumServer)
+        val html = cache.get(cacheKey) ?: return
+        val avatarBaseUrl = deriveAvatarBaseUrl(settings.forumServer).ifEmpty { null }
+        val parsed = runCatching { ThreadListParser.parse(html, avatarBaseUrl) }.getOrNull() ?: return
+        val blocked = blacklistRepository.blockedUsernames.value
+        val preview = parsed.threads.asSequence()
+            .filter { isValidThreadId(it.tid) }
+            .map { it.copy(tid = it.tid.trim()) }
+            .filter { shouldDisplayThread(it, settings.showStickyThreads, blocked) }
+            .take(ThreadListPreviewCache.STARTUP_PREVIEW_LIMIT)
+            .toList()
+        if (preview.isEmpty()) return
+        entry.state.value = RawThreadListCache(
+            query = query,
+            rawThreads = preview,
+            fetchedPage = 1,
+            lastPage = parsed.lastPage,
+            hasMore = true,
+            pagesFetchedInBatch = 1,
+            meta = parsed.meta,
+            isLoading = true,
+            isLoadingMore = false,
+            error = null,
+            stopReason = null,
+        )
     }
 
     override suspend fun loadMore(
@@ -341,6 +374,14 @@ class DefaultThreadListRepository @Inject constructor(
                 return pageError
             }
             syncUnreadFromPageMeta(accountUidAtStart, parsed.meta)
+            if (currentPage == 1 && startPage == 1 && listPreviewCache != null) {
+                val cacheKey = listPreviewCache.key(
+                    query,
+                    accountUidAtStart,
+                    initialSettings.forumServer,
+                )
+                listPreviewCache.put(cacheKey, response.html)
+            }
 
             pagesFetchedInBatch++
             fetchedPage = currentPage

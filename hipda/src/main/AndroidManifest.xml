@@ -133,6 +133,13 @@
             android:launchMode="singleTop"
             android:theme="@style/Theme.HiPda.ChallengeHost" />
 
+        <!-- 应用内浏览器：YouTube 等视频链接在应用内播放 -->
+        <activity
+            android:name=".feature.browser.InAppBrowserActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation|fontScale|locale|layoutDirection"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <receiver
             android:name=".data.update.UpdateInstallReceiver"
             android:exported="false" />

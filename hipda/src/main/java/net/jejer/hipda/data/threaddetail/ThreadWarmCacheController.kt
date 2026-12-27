@@ -45,6 +45,7 @@ class ThreadWarmCacheController internal constructor(
     private var pausedUntilMs = 0L
     private var worker: Job? = null
     private var consecutiveFailures = 0
+    @Volatile private var detailScrolling = false
 
     /** Called when the forum list first becomes visible after launch. */
     fun warmInitial(items: List<WarmCacheCandidate>) {
@@ -70,7 +71,26 @@ class ThreadWarmCacheController internal constructor(
             } catch (_: Exception) {
                 // Proceed with warm-up even if waiting was interrupted.
             }
-            enqueue(tids, delayFirst = false)
+            // Only warm neighbours while the third pane is idle (not scrolling).
+            var waited = 0L
+            while (detailScrolling && waited < DETAIL_IDLE_WAIT_TIMEOUT_MS) {
+                delay(DETAIL_IDLE_POLL_MS)
+                waited += DETAIL_IDLE_POLL_MS
+            }
+            if (!detailScrolling) enqueue(tids, delayFirst = false)
+        }
+    }
+
+    /** Called when the detail pane starts/stops scrolling; scrolling cancels pending warm-ups. */
+    fun setDetailScrolling(scrolling: Boolean) {
+        detailScrolling = scrolling
+        if (scrolling) {
+            synchronized(lock) {
+                queue.clear()
+                queued.clear()
+            }
+        } else {
+            synchronized(lock) { pausedUntilMs = 0L }
         }
     }
 
@@ -131,10 +151,16 @@ class ThreadWarmCacheController internal constructor(
                             queued.remove(tid)
                             confirmedCached.add(tid)
                         }
+                        pageHtmlCache.markPrefetched(tid, clockMs())
                         continue
+                    }
+                    if (detailScrolling) {
+                        synchronized(lock) { queued.remove(tid) }
+                        break
                     }
                     requested = true
                     val warmed = threadDetailRepository.warmFirstPage(tid)
+                    if (warmed) pageHtmlCache.markPrefetched(tid, clockMs())
                     shouldPause = recordResult(tid, warmed)
                 } catch (e: CancellationException) {
                     synchronized(lock) { queued.remove(tid) }
@@ -181,5 +207,7 @@ class ThreadWarmCacheController internal constructor(
         internal const val MAX_CONSECUTIVE_FAILURES: Int = 2
         internal const val REFRESH_WAIT_TIMEOUT_MS: Long = 30_000L
         internal const val REFRESH_SIGNAL_GRACE_MS: Long = 200L
+        internal const val DETAIL_IDLE_POLL_MS: Long = 150L
+        internal const val DETAIL_IDLE_WAIT_TIMEOUT_MS: Long = 30_000L
     }
 }
