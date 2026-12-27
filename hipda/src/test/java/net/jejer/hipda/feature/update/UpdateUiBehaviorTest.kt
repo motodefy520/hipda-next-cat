@@ -557,11 +557,11 @@ class UpdateUiBehaviorTest {
     }
 
     // -------------------------------------------------------------------------
-    // 验收 3 & 验收 4：更新记录优先 + NextAppHostViewModel 自动检查只调一次
+    // 验收 3 & 验收 4：升级不弹更新记录 + NextAppHostViewModel 自动检查只调一次
     // -------------------------------------------------------------------------
 
     @Test
-    fun nextAppRoot_releaseNotesPromptTakesPrecedenceAndAutoCheckRunsOnceAcrossConfigChange() = withAnimatorDurationScale(0f) {
+    fun nextAppRoot_noReleaseNotesPromptAndAutoCheckRunsOnceAcrossConfigChange() = withAnimatorDurationScale(0f) {
         val controller = FakeUpdateController(UpdateState.Available(sampleManifest))
         val harness = MultiPaneTestHarness()
         val promptStore = object : ReleaseNotesPromptStore {
@@ -625,14 +625,8 @@ class UpdateUiBehaviorTest {
             }
         }
 
-        // 更新记录优先：showReleaseNotesPrompt == true 且 UpdateState.Available → 只显示更新记录弹窗
-        waitUntil(timeoutMillis = 3_000L) { hostVm.showReleaseNotesPrompt.value }
-        waitForIdle()
-        onNodeWithText("更新记录").assertIsDisplayed()
-        onNodeWithText("发现新版本 0.6.0").assertDoesNotExist()
-
-        // 关闭更新记录弹窗后 → 立即显示更新弹窗
-        onNodeWithText("关闭").performClick()
+        // 升级首次启动不弹更新记录，UpdateState.Available 时直接显示更新弹窗
+        waitUntil(timeoutMillis = 3_000L) { promptStore.lastSeen == 600 }
         waitForIdle()
         onNodeWithText("更新记录").assertDoesNotExist()
         onNodeWithText("发现新版本 0.6.0").assertIsDisplayed()

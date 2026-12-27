@@ -213,7 +213,7 @@ class StartupNotificationAndReleaseNotesTest {
     }
 
     @Test
-    fun nextAppRoot_freshInstallSilentUpgradeShowsOnceAndSameVersionNeverReopens() = withAnimatorDurationScale(0f) {
+    fun nextAppRoot_freshInstallAndUpgradeNeverShowReleaseNotesPrompt() = withAnimatorDurationScale(0f) {
         val promptStore = InMemoryReleaseNotesPromptStore(initialVersionCode = 0)
         val harness = MultiPaneTestHarness()
         val scheduler = RecordingStartupNotificationScheduler(harness.settingsRepo)
@@ -253,7 +253,6 @@ class StartupNotificationAndReleaseNotesTest {
 
         waitUntil(timeoutMillis = 3_000L) { promptStore.lastSeenVersionCode == 5005 }
         waitForIdle()
-        assertFalse("全新安装首启不得弹出更新记录", hostVm.showReleaseNotesPrompt.value)
         onNodeWithText("更新记录").assertDoesNotExist()
         assertEquals("全新安装冷启动应静默写入当前 versionCode", 5005, promptStore.lastSeenVersionCode)
         assertEquals("冷启动应同步通知调度 1 次", 1, scheduler.syncFromSettingsCalls)
@@ -268,10 +267,9 @@ class StartupNotificationAndReleaseNotesTest {
         )
         waitForIdle()
         onNodeWithText("更新记录").assertDoesNotExist()
-        assertFalse(hostVm.showReleaseNotesPrompt.value)
         assertEquals(2, scheduler.syncFromSettingsCalls)
 
-        // Launch 3: 版本升级至 5006 首次冷启动 -> 弹出可滚动真实 assets/release-notes.txt 更新记录一次
+        // Launch 3: 版本升级至 5006 首次冷启动 -> 静默记录新版本，绝不弹出更新记录
         hostVm = NextAppHostViewModel(
             settingsRepository = harness.settingsRepo,
             threadDetailRepository = harness.threadDetailRepo,
@@ -279,18 +277,10 @@ class StartupNotificationAndReleaseNotesTest {
             releaseNotesPromptStore = promptStore,
             currentVersionCode = 5006,
         )
-        waitUntil(timeoutMillis = 3_000L) {
-            onAllNodes(hasText("v0.5", substring = true)).fetchSemanticsNodes().isNotEmpty()
-        }
-        onNodeWithText("更新记录").assertIsDisplayed()
-        onNode(hasText("v0.5", substring = true) and hasScrollAction()).assertIsDisplayed()
-        assertEquals(3, scheduler.syncFromSettingsCalls)
-
-        // 点击关闭 -> 对话框消失并持久化 lastSeenVersionCode = 5006
-        onNodeWithText("关闭").performClick()
+        waitUntil(timeoutMillis = 3_000L) { promptStore.lastSeenVersionCode == 5006 }
         waitForIdle()
         onNodeWithText("更新记录").assertDoesNotExist()
-        assertEquals(5006, promptStore.lastSeenVersionCode)
+        assertEquals(3, scheduler.syncFromSettingsCalls)
 
         // 模拟配置变更旋转（同一 ViewModel 存活、组合树重建）：不重弹更新记录，也不重复调度通知
         val saved = registry.performSave()
@@ -312,9 +302,8 @@ class StartupNotificationAndReleaseNotesTest {
         )
         waitForIdle()
         onNodeWithText("更新记录").assertDoesNotExist()
-        assertFalse(hostVm.showReleaseNotesPrompt.value)
 
-        // Launch 5: 再次升级至 5007 -> 再弹一次，经 dismissReleaseNotesPrompt() 关闭并持久化 5007
+        // Launch 5: 再次升级至 5007 -> 同样静默记录，不弹窗
         hostVm = NextAppHostViewModel(
             settingsRepository = harness.settingsRepo,
             threadDetailRepository = harness.threadDetailRepo,
@@ -322,11 +311,7 @@ class StartupNotificationAndReleaseNotesTest {
             releaseNotesPromptStore = promptStore,
             currentVersionCode = 5007,
         )
-        waitUntil(timeoutMillis = 3_000L) {
-            onAllNodes(hasText("v0.5", substring = true)).fetchSemanticsNodes().isNotEmpty()
-        }
-        onNodeWithText("更新记录").assertIsDisplayed()
-        hostVm.dismissReleaseNotesPrompt()
+        waitUntil(timeoutMillis = 3_000L) { promptStore.lastSeenVersionCode == 5007 }
         waitForIdle()
         onNodeWithText("更新记录").assertDoesNotExist()
         assertEquals(5007, promptStore.lastSeenVersionCode)
@@ -337,7 +322,6 @@ class StartupNotificationAndReleaseNotesTest {
         val harness = MultiPaneTestHarness()
         setContent { harness.RenderRoot() }
         waitForIdle()
-        assertFalse(harness.hostViewModel.showReleaseNotesPrompt.value)
         onNodeWithText("更新记录").assertDoesNotExist()
         harness.parentOwner.viewModelStore.clear()
     }

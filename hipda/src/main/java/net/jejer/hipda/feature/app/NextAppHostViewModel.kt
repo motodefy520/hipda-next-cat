@@ -109,7 +109,6 @@ class NextAppHostViewModel internal constructor(
     private val mountedThreadCounts = HashMap<String, Int>()
     private var hasUserSelectedForum = false
     private var hasMutatedState = false
-    private var releaseNotesPromptDismissed = false
     private var deepLinkResolveJob: Job? = null
     private var deepLinkResolveGen: Long = 0L
     private var threadNavSeq: Long = 0L
@@ -119,9 +118,6 @@ class NextAppHostViewModel internal constructor(
 
     private val _state = MutableStateFlow(NextAppState())
     val state: StateFlow<NextAppState> = _state.asStateFlow()
-
-    private val _showReleaseNotesPrompt = MutableStateFlow(false)
-    val showReleaseNotesPrompt: StateFlow<Boolean> = _showReleaseNotesPrompt.asStateFlow()
 
     private val _pendingIntents = MutableStateFlow<List<Intent>>(emptyList())
     internal val pendingIntents: StateFlow<List<Intent>> = _pendingIntents.asStateFlow()
@@ -180,46 +176,17 @@ class NextAppHostViewModel internal constructor(
                 }
             }
         }
+        // 升级后首次启动不再自动弹出更新说明；仅静默记录当前版本，更新记录仍可在「设置 → 关于」手动查看。
         releaseNotesPromptStore?.let { store ->
             if (currentVersionCode > 0) {
                 viewModelScope.launch {
-                    val lastSeen = try {
-                        store.getLastSeenVersionCode()
+                    try {
+                        store.setLastSeenVersionCode(currentVersionCode)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        currentVersionCode
-                    }
-                    when {
-                        lastSeen <= 0 -> {
-                            try {
-                                store.setLastSeenVersionCode(currentVersionCode)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                            }
-                        }
-                        !releaseNotesPromptDismissed && lastSeen != currentVersionCode -> {
-                            _showReleaseNotesPrompt.value = true
-                        }
                     }
                 }
-            }
-        }
-    }
-
-    /** 关闭冷启动更新记录提示并立即持久化当前 `versionCode`，确保同版本后续冷启动与旋转不再重复弹出。 */
-    fun dismissReleaseNotesPrompt() {
-        releaseNotesPromptDismissed = true
-        _showReleaseNotesPrompt.value = false
-        val store = releaseNotesPromptStore ?: return
-        if (currentVersionCode <= 0) return
-        viewModelScope.launch {
-            try {
-                store.setLastSeenVersionCode(currentVersionCode)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
             }
         }
     }

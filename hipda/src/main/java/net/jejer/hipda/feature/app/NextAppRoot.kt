@@ -162,7 +162,6 @@ fun NextAppRoot(
     remember(hostViewModel) { hostViewModel.restoreSavedStateIfFresh(savedAppState); true }
     val appState by hostViewModel.state.collectAsStateWithLifecycle()
     val searchFocusRequest by hostViewModel.pendingSearchFocusRequest.collectAsStateWithLifecycle()
-    val showReleaseNotesPrompt by hostViewModel.showReleaseNotesPrompt.collectAsStateWithLifecycle()
     val museSharePrompt by hostViewModel.museSharePrompt.collectAsStateWithLifecycle()
     SideEffect {
         if (savedAppState != appState) savedAppState = appState
@@ -470,7 +469,7 @@ fun NextAppRoot(
                 // 全屏看图或单栏全屏编辑器覆盖期间暂停底层液态玻璃与 GPU 离屏采样（V-E14 probeM4 / E6 §4.2）
                 CompositionLocalProvider(LocalHiGlassSuspended provides (isImageViewerOpen || editorHost.isFullScreen)) {
                 val hasShellOtherOverlay = isImageViewerOpen || editorHost.isVisible || appState.loginOverlayMode != null ||
-                    showReleaseNotesPrompt || (appState.visibleThread?.tid?.let { detailInlineOverlayTids[it] } == true)
+                    (appState.visibleThread?.tid?.let { detailInlineOverlayTids[it] } == true)
                 val isShellSecondaryPage = currentPaneLayout.layoutMode.isSinglePaneMode() &&
                     resolveMultiPaneBackAction(appState, currentPaneLayout.layoutMode).supportsSinglePanePredictiveBack()
                 HiAdaptiveShell(
@@ -706,18 +705,11 @@ fun NextAppRoot(
                     )
                 }
 
-                if (showReleaseNotesPrompt) {
-                    AboutAssetDocumentDialog(
-                        document = AboutAssetDocument.ReleaseNotes,
-                        onDismiss = hostViewModel::dismissReleaseNotesPrompt,
+                hostViewModel.updateController?.let { updateController ->
+                    UpdateDialogHost(
+                        controller = updateController,
+                        externalLinkOpener = resolvedExternalLinkOpener,
                     )
-                } else {
-                    hostViewModel.updateController?.let { updateController ->
-                        UpdateDialogHost(
-                            controller = updateController,
-                            externalLinkOpener = resolvedExternalLinkOpener,
-                        )
-                    }
                 }
 
                 museSharePrompt?.let { prompt ->
