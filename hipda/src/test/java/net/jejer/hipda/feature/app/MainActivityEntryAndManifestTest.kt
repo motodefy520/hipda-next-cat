@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.BadParcelableException
 import android.os.Bundle
+import android.os.Looper
 import android.os.Parcel
 import android.os.Parcelable
 import android.view.WindowManager
@@ -23,6 +24,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import net.jejer.hipda.R
 import net.jejer.hipda.data.message.UnreadSnapshot
 import net.jejer.hipda.data.settings.AppSettings
@@ -32,6 +38,7 @@ import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.routing.AndroidExternalLinkOpener
 import net.jejer.hipda.feature.routing.EXTRA_DEEP_LINK_URL
 import net.jejer.hipda.feature.routing.SafeLinkAndRoutingSecurityTest
+import net.jejer.hipda.feature.threaddetail.muse.MuseShareLinkResolver
 import net.jejer.hipda.parser.message.SmsConversationItem
 import net.jejer.hipda.service.AndroidNotificationPoster
 import net.jejer.hipda.ui.designsystem.PreviewRootContent
@@ -598,6 +605,45 @@ class MainActivityEntryAndManifestTest {
 
         companion object {
             internal var activeHarness: MultiPaneTestHarness? = null
+        }
+    }
+
+    @Test
+    fun museSharedUrl_isResolvedAndInjectedIntoOriginalThreadReplyBox() {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse.Builder().body(
+                "<html><body><!--HIPDA_MUSE_DRAFT tid=556677-->实测之后再下结论<!--/HIPDA_MUSE_DRAFT--></body></html>",
+            ).build(),
+        )
+        server.start()
+        try {
+            val context = ApplicationProvider.getApplicationContext<Application>()
+            val host = NextAppHostViewModel(MuseShareLinkResolver(allowPrivateHost = true))
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "Muse 分享：${server.url("/share/abc")}")
+                putExtra(AppIntentConstants.EXTRA_MUSE_LAST_TID, "556677")
+            }
+            val sanitized = MainActivity.sanitizeIncomingIntent(share, context)
+            assertNotNull(sanitized)
+            host.submitIncomingIntent(sanitized)
+            // 模拟 NextAppRoot 消费待处理 Intent：清空列表会触发 recomposition，但回填任务不能被取消。
+            host.consumePendingIntentsWithLinkResolution(AppSettings.DEFAULT_FORUM_SERVER)
+            runBlocking {
+                withTimeout(10_000) {
+                    while (host.pendingMuseDraft.value == null) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        delay(20)
+                    }
+                }
+            }
+            val draft = host.pendingMuseDraft.value
+            assertEquals("556677", draft?.tid)
+            assertEquals("实测之后再下结论", draft?.draft)
+            assertEquals("556677", host.state.value.selectedThread?.tid)
+        } finally {
+            server.close()
         }
     }
 

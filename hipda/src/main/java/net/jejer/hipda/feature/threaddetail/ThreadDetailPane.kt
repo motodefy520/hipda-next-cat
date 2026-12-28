@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlin.math.abs
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -71,6 +73,7 @@ import net.jejer.hipda.feature.threaddetail.muse.LocalMuseDraftBridge
 import net.jejer.hipda.feature.threaddetail.muse.MuseDraftRequest
 import net.jejer.hipda.feature.threaddetail.muse.MuseShareMemory
 import net.jejer.hipda.feature.threaddetail.muse.MuseTask
+import net.jejer.hipda.feature.threaddetail.muse.buildMuseFloorExportText
 import net.jejer.hipda.feature.threaddetail.muse.buildMuseShareFileName
 import net.jejer.hipda.feature.threaddetail.muse.buildThreadExportText
 import net.jejer.hipda.feature.threaddetail.muse.shareThreadToMuse
@@ -532,6 +535,16 @@ fun ThreadDetailPane(
     DisposableEffect(ttsController) { onDispose { ttsController.release() } }
     val ttsState by ttsController.uiState.collectAsStateWithLifecycle()
 
+    // 朗读到某楼层 m 时，自动把第三栏移到 m 楼并使其正好显示在顶栏下方。
+    val ttsCurrentFloor = ttsState.currentFloor
+    LaunchedEffect(ttsCurrentFloor, ttsState.active) {
+        if (!ttsState.active || ttsState.preparing || ttsCurrentFloor <= 0) return@LaunchedEffect
+        val idx = latestUiState.floors.indexOfFirst { it.floor.floor == ttsCurrentFloor }
+        if (idx < 0) return@LaunchedEffect
+        val targetIndex = leadingItemCount(latestUiState, latestResolvedTitle) + idx
+        runCatching { listState.animateScrollToItem(targetIndex, 0) }
+    }
+
     val ocrCoordinator = remember(context.applicationContext) { ThreadOcrCoordinator.get(context.applicationContext) }
     LaunchedEffect(ocrCoordinator, imageOcrEnabled, ocrServiceProvider) {
         ocrCoordinator.setEnabled(imageOcrEnabled)
@@ -564,6 +577,8 @@ fun ThreadDetailPane(
     var shouldLiftListForQuickReply by remember(args.tid) { mutableStateOf(false) }
     val isQuickReplyOpen = activeReplyTarget != null
     var showMuseTaskDialog by remember(args.tid) { mutableStateOf(false) }
+    var museTargetFloor by remember(args.tid) { mutableStateOf<PostFloor?>(null) }
+    var museAllFloorsJob by remember(args.tid) { mutableStateOf<Deferred<List<PostFloor>>?>(null) }
     var museExporting by remember(args.tid) { mutableStateOf(false) }
     var pendingMuseDraftText by remember(args.tid) { mutableStateOf<String?>(null) }
     var pendingMuseDraftSeq by remember(args.tid) { mutableLongStateOf(0L) }
@@ -820,11 +835,12 @@ fun ThreadDetailPane(
     val replySentMsg = stringResource(R.string.compose_snackbar_reply_sent)
     val viewReplyLabel = stringResource(R.string.compose_action_view)
     val museTaskDialogTitle = stringResource(R.string.thread_detail_muse_task_title)
-    val museTaskSummary = stringResource(R.string.thread_detail_muse_task_summary)
+    val museTaskFloorSummary = stringResource(R.string.thread_detail_muse_task_floor_summary)
+    val museTaskAllSummary = stringResource(R.string.thread_detail_muse_task_all_summary)
+    val museTaskFloorFactCheck = stringResource(R.string.thread_detail_muse_task_floor_fact_check)
+    val museTaskAllFactCheck = stringResource(R.string.thread_detail_muse_task_all_fact_check)
     val museTaskDraftReply = stringResource(R.string.thread_detail_muse_task_draft_reply)
-    val museTaskFactCheck = stringResource(R.string.thread_detail_muse_task_fact_check)
     val museTaskCancel = stringResource(R.string.thread_detail_muse_task_cancel)
-    val musePreparingMsg = stringResource(R.string.thread_detail_muse_preparing)
     val museExportedMsg = stringResource(R.string.thread_detail_muse_exported)
     val museExportFailedMsg = stringResource(R.string.thread_detail_muse_export_failed)
     val museDraftLoadedMsg = stringResource(R.string.thread_detail_muse_draft_loaded)
@@ -1011,30 +1027,39 @@ fun ThreadDetailPane(
         if (museExporting) return@exportThreadToMuse
         museExporting = true
         coroutineScope.launch {
-            snackbarController.show(musePreparingMsg, target = PaneSnackbarTarget.DetailPane)
-            val floors = runCatching { viewModel.loadAllFloorsForReading() }.getOrDefault(emptyList())
             val tid = uiState.tid.ifBlank { args.tid }
-                val exported = if (floors.isNotEmpty() && tid.isNotBlank()) {
-                    val text = buildThreadExportText(
+            val exportTitle = uiState.title.ifBlank { args.title }
+            val text = if (tid.isBlank()) {
+                null
+            } else if (task.singleFloor) {
+                museTargetFloor?.let { buildMuseFloorExportText(tid, it, task) }
+            } else {
+                val floors = runCatching {
+                    museAllFloorsJob?.await() ?: viewModel.loadCachedFloorsForMuseExport()
+                }.getOrDefault(emptyList())
+                if (floors.isNotEmpty()) {
+                    buildThreadExportText(
                         tid = tid,
                         floors = floors,
                         task = task,
                         fid = uiState.fid.takeIf { it > 0 } ?: args.fid,
-                        title = uiState.title.ifBlank { args.title },
+                        title = exportTitle,
                         forumServer = uiState.forumServer,
                     )
-                    val exportTitle = uiState.title.ifBlank { args.title }
-                    shareThreadToMuse(
-                        context = context,
-                        exportText = text,
-                        fileName = buildMuseShareFileName(tid, task),
-                        subject = exportTitle.ifBlank { "HiPDA 帖子 $tid" },
-                        chooserTitle = museChooserTitle,
-                    ).also { shared ->
-                        // 记录最近导出的帖子：Muse 分享回来若丢失隐藏标记/TID，可弹窗让用户确认后回填到该帖。
-                        if (shared) runCatching { MuseShareMemory.rememberExport(context, tid, exportTitle) }
-                    }
-                } else false
+                } else null
+            }
+            val exported = if (text != null) {
+                shareThreadToMuse(
+                    context = context,
+                    exportText = text,
+                    fileName = buildMuseShareFileName(tid, task),
+                    subject = exportTitle.ifBlank { "HiPDA 帖子 $tid" },
+                    chooserTitle = museChooserTitle,
+                ).also { shared ->
+                    // 记录最近导出的帖子：Muse 分享回来若丢失隐藏标记/TID，可弹窗让用户确认后回填到该帖。
+                    if (shared) runCatching { MuseShareMemory.rememberExport(context, tid, exportTitle) }
+                }
+            } else false
             snackbarController.show(
                 if (exported) museExportedMsg else museExportFailedMsg,
                 target = PaneSnackbarTarget.DetailPane,
@@ -1338,10 +1363,15 @@ fun ThreadDetailPane(
                     coroutineScope.launch {
                         ttsController.beginPreparing()
                         val floors = viewModel.loadAllFloorsForReading()
-                        ttsController.startWithFloors(floors)
+                        ttsController.startWithFloors(floors, latestUiState.title.ifBlank { args.title })
                     }
                 },
-                onSendToMuse = { showMuseTaskDialog = true },
+                onSendToMuse = { floor ->
+                    museTargetFloor = floor
+                    showMuseTaskDialog = true
+                    // 后台静默从本地缓存预读全楼文本，不显示导出提醒；不触发联网。
+                    museAllFloorsJob = coroutineScope.async { viewModel.loadCachedFloorsForMuseExport() }
+                },
                 onEdit = { floor ->
                     isJumpBarExpanded = false
                     resolvedComposeSlots.onExpandToFullEditor?.invoke(
@@ -1435,9 +1465,11 @@ fun ThreadDetailPane(
                     text = {
                         Column(Modifier.fillMaxWidth()) {
                             listOf(
-                                MuseTask.SUMMARIZE to museTaskSummary,
+                                MuseTask.FLOOR_SUMMARIZE to museTaskFloorSummary,
+                                MuseTask.ALL_SUMMARIZE to museTaskAllSummary,
+                                MuseTask.FLOOR_FACT_CHECK to museTaskFloorFactCheck,
+                                MuseTask.ALL_FACT_CHECK to museTaskAllFactCheck,
                                 MuseTask.DRAFT_REPLY to museTaskDraftReply,
-                                MuseTask.FACT_CHECK to museTaskFactCheck,
                             ).forEach { (task, label) ->
                                 TextButton(
                                     onClick = {

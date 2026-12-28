@@ -47,6 +47,8 @@ internal val THREAD_TTS_SPEEDS = listOf(0.8f, 1f, 1.25f, 1.5f)
 private val TtsBarHorizontalMargin: Dp = 16.dp
 private val TtsBarBottomGap: Dp = 8.dp
 private val TtsBarControlHeight: Dp = 36.dp
+private val TtsControlLightBlue: Color = Color(0xFFB3E0FF)
+private val TtsControlLightBlueContent: Color = Color(0xFF123A56)
 
 /**
  * 底部朗读控制条（与帖子底部工具条同一套液态玻璃语言）：
@@ -75,7 +77,9 @@ internal fun ThreadTtsBar(
     val status = when {
         state.preparing -> stringResource(R.string.thread_detail_tts_preparing)
         state.finished -> stringResource(R.string.thread_detail_tts_finished, state.totalFloors)
+        state.playing && state.currentFloor <= 0 -> stringResource(R.string.thread_detail_tts_title)
         state.playing -> stringResource(R.string.thread_detail_tts_playing, state.currentFloor, state.totalFloors)
+        state.currentFloor <= 0 -> stringResource(R.string.thread_detail_tts_title)
         else -> stringResource(R.string.thread_detail_tts_paused, state.currentFloor, state.totalFloors)
     }
     val pauseLabel = when {
@@ -160,7 +164,7 @@ internal fun ThreadTtsBar(
                                 .height(TtsBarControlHeight)
                                 .hiPressScale(playInteraction)
                                 .clip(HiShapeTokens.Full)
-                                .background(if (state.preparing) cs.primary.copy(alpha = 0.45f) else cs.primary)
+                                .background(if (state.preparing) TtsControlLightBlue.copy(alpha = 0.45f) else TtsControlLightBlue)
                                 .clickable(
                                     playInteraction,
                                     LocalIndication.current,
@@ -173,19 +177,19 @@ internal fun ThreadTtsBar(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (state.playing) {
-                                PauseGlyph(color = cs.onPrimary)
+                                PauseGlyph(color = TtsControlLightBlueContent)
                             } else {
                                 Icon(
                                     imageVector = if (state.finished) Icons.Outlined.Refresh else Icons.Outlined.PlayArrow,
                                     contentDescription = null,
-                                    tint = cs.onPrimary,
+                                    tint = TtsControlLightBlueContent,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
                             Text(
                                 text = pauseLabel,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = cs.onPrimary,
+                                color = TtsControlLightBlueContent,
                                 maxLines = 1,
                                 softWrap = false,
                             )

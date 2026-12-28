@@ -112,7 +112,11 @@ internal fun splitSpeechChunks(text: String, limit: Int = SPEECH_CHUNK_LIMIT): L
     return result
 }
 
-/** 系统 TextToSpeech 封装：顺序朗读当前帖子全部楼层，支持暂停/继续、语音与语速切换、返回停止。 */
+/** 朗读开场标题文案。 */
+internal fun buildThreadTitleSpeechText(title: String): String =
+    if (title.isBlank()) "" else "本贴标题是${title.trim()}"
+
+/** 系统 TextToSpeech 封装：先读标题，再顺序朗读当前帖子全部楼层，支持暂停/继续、语音与语速切换、返回停止。 */
 class ThreadTtsController(
     private val context: Context,
     private val onMessage: (String) -> Unit = {},
@@ -156,7 +160,7 @@ class ThreadTtsController(
         }
     }
 
-    fun startWithFloors(floors: List<PostFloor>) {
+    fun startWithFloors(floors: List<PostFloor>, threadTitle: String = "") {
         val state = _uiState.value
         if (!state.active) return
         val sorted = floors.distinctBy { it.postId }.sortedBy { it.floor }
@@ -168,6 +172,12 @@ class ThreadTtsController(
         }
         val floorNumberByPostId = sorted.associate { it.postId to it.floor }
         queue.clear()
+        val titleSpeech = buildThreadTitleSpeechText(threadTitle)
+        if (titleSpeech.isNotEmpty()) {
+            for (chunk in splitSpeechChunks(titleSpeech)) {
+                queue.addLast(SpeechUnit(0, chunk))
+            }
+        }
         for (floor in sorted) {
             val speech = buildFloorSpeechText(floor, floorNumberByPostId)
             for (chunk in splitSpeechChunks(speech)) {
@@ -181,7 +191,7 @@ class ThreadTtsController(
                 preparing = false,
                 playing = true,
                 finished = false,
-                currentFloor = sorted.first().floor,
+                currentFloor = 0,
                 totalFloors = sorted.size,
             )
         }

@@ -169,6 +169,38 @@ class DefaultThreadDetailRepository internal constructor(
         )
     }
 
+    override suspend fun loadCachedPage(
+        tid: String,
+        page: Int,
+        filter: ThreadDetailFilter,
+        forumName: String?,
+        authorIdParam: String?,
+    ): ThreadDetailLoadResult? {
+        val normalizedTid = validatePositiveId(tid) ?: return null
+        if (page < 1) return null
+        val cache = pageHtmlCache ?: return null
+        val forumServer = settingsRepository.settings.first().forumServer
+        val relativePath = buildViewThreadPath(normalizedTid, page, authorIdParam)
+        val cachedTid = extractCacheableTid(relativePath) ?: return null
+        val cacheKey = cache.key(authRepository.currentAccount.value?.uid, forumServer, relativePath)
+        val entry = cache.get(cachedTid, cacheKey) ?: return null
+        val result = buildSuccessFromHtml(
+            html = entry.html,
+            finalUrl = entry.finalUrl,
+            forumServer = forumServer,
+            tidHint = cachedTid,
+            filter = filter,
+            knownThreadAuthorId = (filter as? ThreadDetailFilter.AuthorOnly)?.authorId,
+            fallbackOpAuthor = null,
+            targetPostId = null,
+            recordHistory = false,
+            forumName = forumName,
+            requireAuth = isSignedIn(),
+            fromCache = true,
+        )
+        return result as? ThreadDetailLoadResult.Success
+    }
+
     override suspend fun loadLastPage(
         tid: String,
         recordHistory: Boolean,

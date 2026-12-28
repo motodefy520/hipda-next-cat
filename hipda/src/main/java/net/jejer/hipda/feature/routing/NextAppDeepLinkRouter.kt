@@ -117,7 +117,7 @@ fun parseDeepLinkUrl(
     }
 }
 
-private fun extractSharedText(intent: Intent): String? {
+internal fun extractSharedText(intent: Intent): String? {
     fun read(key: String): String? {
         val raw = runCatching { intent.extras?.get(key) }.getOrNull()
         return when (raw) {

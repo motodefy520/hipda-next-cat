@@ -187,7 +187,7 @@ internal object UpdateNetwork {
         val parts = parseVersionNumberParts(versionName)
         val scaleMajor = 10_000
         val scaleMinor = 100
-        val derivedVersionCode = parts[0] * scaleMajor + parts[1] * scaleMinor + parts[2]
+        val derivedVersionCode = parts[0] * scaleMajor + parts[1] * scaleMinor + parts[2] + versionSuffixOrdinal(versionName)
         if (derivedVersionCode <= 0) throw IOException("Invalid release version number: $versionName")
 
         val assets = (root["assets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -226,19 +226,29 @@ internal object UpdateNetwork {
     }
 }
 
-/** 解析语义化版本号前三段整数（忽略 `-magicv` 等后缀）。 */
+/** 解析语义化版本号前三段整数（忽略 `-magicv` 等后缀与 `0.6.8a` 的修订字母）。 */
 internal fun parseVersionNumberParts(version: String): List<Int> {
     val clean = version.trim().removePrefix("v").removePrefix("V").substringBefore('-')
     val raw = clean.split('.')
-    return List(3) { idx -> raw.getOrNull(idx)?.toIntOrNull() ?: 0 }
+    return List(3) { idx ->
+        raw.getOrNull(idx).orEmpty().takeWhile { it in '0'..'9' }.toIntOrNull() ?: 0
+    }
 }
 
-/** 版本号（tag_name）对比：`remote` 高于 `current` 时返回 true（如 `0.6.7` > `0.6.6`）。 */
+/** 修订后缀顺序：无后缀=0，`a`=1、`b`=2 …，使 `0.6.8a` 高于 `0.6.8` 且 versionCode 与 609 对齐。 */
+internal fun versionSuffixOrdinal(version: String): Int {
+    val clean = version.trim().removePrefix("v").removePrefix("V").substringBefore('-')
+    val suffix = clean.split('.').getOrNull(2).orEmpty().dropWhile { it in '0'..'9' }.lowercase(Locale.ROOT)
+    val first = suffix.firstOrNull() ?: return 0
+    return if (first in 'a'..'z') first - 'a' + 1 else 0
+}
+
+/** 版本号（tag_name）对比：`remote` 高于 `current` 时返回 true（如 `0.6.7` > `0.6.6`、`0.6.8a` > `0.6.8`）。 */
 internal fun isVersionNameNewer(remote: String, current: String): Boolean {
     val r = parseVersionNumberParts(remote)
     val c = parseVersionNumberParts(current)
     for (i in r.indices) {
         if (r[i] != c[i]) return r[i] > c[i]
     }
-    return false
+    return versionSuffixOrdinal(remote) > versionSuffixOrdinal(current)
 }

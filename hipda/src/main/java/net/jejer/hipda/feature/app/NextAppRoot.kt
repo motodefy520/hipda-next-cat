@@ -211,9 +211,11 @@ fun NextAppRoot(
         controller.warmAround(warmCandidates, selected.tid)
     }
 
-    val pendingIntents by hostViewModel.pendingIntents.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingIntents, settings.forumServer) {
-        if (pendingIntents.isNotEmpty()) hostViewModel.consumePendingIntents(settings.forumServer)
+    // 用稳定的 key 监听待处理 Intent；原先把列表本身作为 key，会在清空列表时取消正在进行中的链接解析协程。
+    LaunchedEffect(settings.forumServer) {
+        hostViewModel.pendingIntents.collect { batch ->
+            if (batch.isNotEmpty()) hostViewModel.consumePendingIntentsWithLinkResolution(settings.forumServer)
+        }
     }
 
     val context = LocalContext.current

@@ -85,6 +85,7 @@
 
     <!-- 帖子全文朗读（系统 TTS） -->
     <string name="thread_detail_tts_preparing">正在加载全部楼层…</string>
+    <string name="thread_detail_tts_title">正在朗读标题</string>
     <string name="thread_detail_tts_playing">朗读中 · 第 %1$d / %2$d 楼</string>
     <string name="thread_detail_tts_paused">已暂停 · 第 %1$d / %2$d 楼</string>
     <string name="thread_detail_tts_finished">朗读完毕 · 共 %1$d 楼</string>
@@ -112,13 +113,15 @@
 
     <!-- 发给 Muse（全帖导出与草稿回填） -->
     <string name="thread_detail_menu_send_to_muse">发给 Muse</string>
-    <string name="thread_detail_muse_task_title">把全帖发给 Muse 做什么？</string>
-    <string name="thread_detail_muse_task_summary">总结</string>
+    <string name="thread_detail_muse_task_title">发给 Muse 做什么？</string>
+    <string name="thread_detail_muse_task_floor_summary">本楼总结</string>
+    <string name="thread_detail_muse_task_all_summary">全楼总结</string>
+    <string name="thread_detail_muse_task_floor_fact_check">核查本楼事实</string>
+    <string name="thread_detail_muse_task_all_fact_check">核查全楼事实</string>
     <string name="thread_detail_muse_task_draft_reply">拟回复</string>
-    <string name="thread_detail_muse_task_fact_check">核查事实</string>
     <string name="thread_detail_muse_task_cancel">取消</string>
     <string name="thread_detail_muse_preparing">正在导出全帖…</string>
-    <string name="thread_detail_muse_exported">已导出全帖文本，请选择 Muse 分享</string>
+    <string name="thread_detail_muse_exported">已导出文本，请选择 Muse 分享</string>
     <string name="thread_detail_muse_export_failed">全帖导出失败，请稍后重试</string>
     <string name="thread_detail_muse_draft_loaded">已填入 Muse 拟回复草稿，请检查后自行发送</string>
     <string name="thread_detail_muse_draft_loaded_plain">已按帖子编号填入分享草稿，请核对后自行发送</string>

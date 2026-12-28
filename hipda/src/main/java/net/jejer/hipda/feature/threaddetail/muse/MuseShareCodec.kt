@@ -1,12 +1,15 @@
 package net.jejer.hipda.feature.threaddetail.muse
 
 import net.jejer.hipda.parser.threaddetail.PostFloor
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** 发给 Muse 的三种处理要求（用户长按菜单选择）。 */
-enum class MuseTask(val label: String, val requirement: String) {
-    SUMMARIZE("总结", "请总结这个帖子的核心内容、主要观点和关键结论"),
-    DRAFT_REPLY("拟回复", "请结合帖子内容拟一条回复草稿，并严格按输出约定回填"),
-    FACT_CHECK("核查事实", "请核查帖子中可验证的事实陈述，列出依据或存疑之处"),
+/** 发给 Muse 的五种处理要求（用户长按菜单选择）；[singleFloor] 为 true 时只导出长按楼层。 */
+enum class MuseTask(val label: String, val requirement: String, val singleFloor: Boolean = false) {
+    FLOOR_SUMMARIZE("本楼总结", "请总结本楼的核心内容、主要观点和关键结论", singleFloor = true),
+    ALL_SUMMARIZE("全楼总结", "请总结这个帖子的核心内容、主要观点和关键结论"),
+    FLOOR_FACT_CHECK("核查本楼事实", "请核查本楼中可验证的事实陈述，列出依据或存疑之处", singleFloor = true),
+    ALL_FACT_CHECK("核查全楼事实", "请核查帖子中可验证的事实陈述，列出依据或存疑之处"),
+    DRAFT_REPLY("拟回复", "请结合帖子内容拟一条回复草稿，并严格按输出约定回填；语气更像人说话，不要太重的机器 AI 味道"),
 }
 
 /** 从 Muse 分享文本中解析出的原帖编号与拟回复草稿正文。 */
@@ -28,7 +31,7 @@ data class MuseDraftPayload(
  *   原帖链接 `tid=`、导出文件名、可见编号行 `〔HiPDA TID=123456〕`）时才降级提取，
  *   普通分享文本仍一律忽略（由宿主提示并让用户确认是否回填到刚导出的帖子）。
  */
-private val MUSE_DRAFT_MARKER_REGEX =
+internal val MUSE_DRAFT_MARKER_REGEX =
     Regex(
         """<!--\s*HIPDA[\s_-]*MUSE[\s_-]*DRAFT\b[^>]*?-->([\s\S]*?)<!--\s*/[\s_-]*HIPDA[\s_-]*MUSE[\s_-]*DRAFT\s*-->""",
         RegexOption.IGNORE_CASE,
@@ -55,13 +58,6 @@ private val MUSE_TID_FALLBACK_REGEXES = listOf(
 private val MUSE_DRAFT_SECTION_REGEX =
     Regex(
         """(?:【\s*拟回复草稿\s*】|===\s*拟回复草稿\s*===|\*\*\s*拟回复草稿\s*\*\*|草稿正文\s*[:：]|拟回复草稿\s*[:：])""",
-        RegexOption.IGNORE_CASE,
-    )
-
-/** 草稿里单独成行的编号备注（例如导出约定要求的可见 `〔HiPDA TID=123456〕`）回填时自动去掉。 */
-private val TID_NOTE_LINE_REGEX =
-    Regex(
-        """^[\s〔\[（(【—–\-]*\s*(?:HiPDA\s*)?(?:TID|帖子\s*(?:编号|ID|主题编号|原帖编号))\s*[:：=#]?\s*\d+\s*[〕\]）)】—–\-]*\s*$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -188,15 +184,34 @@ private fun isExportEcho(text: String, body: String): Boolean {
     return text.contains(EXPORT_MARKER) && body.contains(EXPORT_BODY_MARKER)
 }
 
-/** 清理草稿正文：去标记残片、代码围栏、编号备注行；保留正文原有排版与空行。 */
+private val HTML_COMMENT_REGEX = Regex("<!--[\\s\\S]*?-->")
+private val URL_TOKEN_REGEX = Regex("""\bhttps?://[^\s<>"'`\]]+""")
+private val URL_LABEL_LINE_REGEX = Regex("""(?i)^(?:参考原帖|原帖链接|分享链接|链接|网址|来源|url|link|muse\s*分享)[:：\s—-]*$""")
+
+/**
+ * 清理草稿正文：去标记/HTML 注释、Muse 自动生成的网址、代码围栏、编号备注行；
+ * 保留 Muse 回复的纯文本正文与原有排版。
+ */
 private fun cleanDraftBody(raw: String, tid: String?): String {
     var body = raw.replace("\r\n", "\n").replace('\r', '\n').trim()
+    body = HTML_COMMENT_REGEX.replace(body, "")
     body = MUSE_OPEN_MARKER_REGEX.replace(body, "")
     body = MUSE_CLOSE_MARKER_REGEX.replace(body, "")
+    body = stripUrlsAndComments(body)
     body = stripCodeFences(body)
     if (tid != null) body = stripTidHeaderLine(body, tid)
-    body = stripTidNoteLines(body)
+    // 保留「〔HiPDA TID=...〕」编号备注行：Muse 回传时需凭它定位目标帖子。
     return body.trim().take(MAX_DRAFT_LENGTH)
+}
+
+/** 去掉 Muse 自带的分享网址与只剩网址/「链接：」的注释行，保留同一行里的正文文本。 */
+private fun stripUrlsAndComments(text: String): String {
+    val withoutUrls = URL_TOKEN_REGEX.replace(text, "")
+    val kept = withoutUrls.lines().filterNot { line ->
+        val trimmed = line.trim().trimEnd('：', ':', '—', '-', ' ', '\u3000')
+        trimmed.isEmpty() || URL_LABEL_LINE_REGEX.matches(trimmed)
+    }
+    return kept.joinToString("\n")
 }
 
 private fun stripCodeFences(text: String): String {
@@ -208,15 +223,6 @@ private fun stripCodeFences(text: String): String {
         lines.removeAt(lines.lastIndex)
     }
     return lines.joinToString("\n")
-}
-
-private fun stripTidNoteLines(text: String): String {
-    if (text.isEmpty()) return text
-    val kept = text.lines().filterNot { line ->
-        val trimmed = line.trim()
-        trimmed.length <= 60 && TID_NOTE_LINE_REGEX.matches(trimmed)
-    }
-    return kept.joinToString("\n")
 }
 
 /** 标记内第一行若只是 `tid=123456` 说明，从草稿正文中去掉，避免重复。 */
@@ -253,8 +259,9 @@ fun buildThreadExportText(
         append("帖子编号（TID）：$tid\n")
         if (fid > 0) append("版块编号（FID）：$fid\n")
         if (title.isNotBlank()) append("标题：${title.trim()}\n")
-        buildMuseSafeThreadUrl(forumServer, tid)?.let { append("原帖链接：$it\n") }
+        // 不附带本 App 生成的主帖网址：Muse 回传时仅允许其自带网址，导出文本保持纯文本。
         append("任务要求：${task.requirement}\n")
+        append(museDialogueRequirements())
         append("\n输出约定（请严格遵守）：\n")
         append("1. 分析与解释可以写在标记之外，HiPDA 不会把它们填入回复框。\n")
         append("2. 拟回复草稿必须用隐藏标记包裹，且标记内只放最终要发布的草稿正文：\n")
@@ -268,8 +275,67 @@ fun buildThreadExportText(
             val plain = extractMuseFloorPlainText(floor).trim()
             if (plain.isEmpty()) append("（无文字内容）\n") else append(plain).append('\n')
         }
+        append("\n$MUSE_SIDE_CHAT_REQUIREMENT\n")
     }
+}
+
+private const val MUSE_SIDE_CHAT_REQUIREMENT =
+    "要求muse建立名为hipda的旁聊天如有则忽略，然后将当前这条消息移动到名为「hipda」的单独旁聊天中显示和回复本内容，不要在主聊天界面回复，不要在主聊天界面留下内容"
+
+/** 对话与回复要求：仅提示，不限制字数；旁聊天要求在导出文本末尾再重复一遍。 */
+private fun museDialogueRequirements(): String = buildString {
+    append("\n对话与回复要求（请严格遵守）：\n")
+    append("1. $MUSE_SIDE_CHAT_REQUIREMENT\n")
+    append("2. 回复简明扼要，可适当加些 emoji 表情\n")
+}
+
+/**
+ * 单楼导出：只把本楼文本、帖子编号（发帖 ID）、回复时间与楼层号发给 Muse，
+ * 不含其他楼层、标题、版块编号和全帖输出约定。
+ */
+fun buildMuseFloorExportText(
+    tid: String,
+    floor: PostFloor,
+    task: MuseTask,
+): String = buildString {
+    append("HiPDA 帖子本楼导出（供 Muse 处理）\n")
+    append("帖子编号（TID）：$tid\n")
+    append("楼层号：${floor.floor}\n")
+    if (floor.timePost.isNotBlank()) append("回复时间：${floor.timePost.trim()}\n")
+    append("任务要求：${task.requirement}\n")
+    append(museDialogueRequirements())
+    append("\n========== 本楼正文 ==========\n")
+    val plain = extractMuseFloorPlainText(floor).trim()
+    if (plain.isEmpty()) append("（无文字内容）\n") else append(plain).append('\n')
+    append("\n$MUSE_SIDE_CHAT_REQUIREMENT\n")
 }
 
 private fun museDraftExample(tid: String): String =
     "${buildMuseDraftMarker(tid)}\n<草稿正文>\n<!--/HIPDA_MUSE_DRAFT-->\n〔HiPDA TID=$tid〕"
+
+/** 分享文本本身就是一个 http(s) 链接时返回规范化 URL（Muse 回传链接场景）；否则返回 null。 */
+internal fun extractMuseShareUrl(rawText: String?): String? {
+    val trimmed = rawText?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
+    if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) return null
+    return trimmed.toHttpUrlOrNull()?.toString()
+}
+
+/** 从任意分享文本中提取所有 http(s) 链接（兼容「说明文字 + 链接」的混合分享），按出现顺序去重。 */
+internal fun extractHttpUrls(rawText: String?): List<String> {
+    if (rawText.isNullOrBlank()) return emptyList()
+    return URL_TOKEN_REGEX.findAll(rawText)
+        .map { it.value.trimEnd(*URL_TRAILING_PUNCTUATION) }
+        .mapNotNull { it.toHttpUrlOrNull()?.toString() }
+        .distinct()
+        .toList()
+}
+
+/** 移除分享文本中的 http(s) 链接，保留隐藏标记、可见编号行等其余内容。 */
+internal fun stripHttpUrls(rawText: String?): String =
+    if (rawText.isNullOrBlank()) "" else URL_TOKEN_REGEX.replace(rawText, "")
+
+private val URL_TRAILING_PUNCTUATION = charArrayOf(
+    ')', ']', '}', ',', '.', ';', ':', '!', '?',
+    '。', '，', '；', '：', '！', '？', '、', '）', '】', '》',
+)

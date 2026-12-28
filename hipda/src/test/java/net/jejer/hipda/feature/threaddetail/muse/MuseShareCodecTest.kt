@@ -71,7 +71,12 @@ class MuseShareCodecTest {
         assertTrue(text.contains("帖子编号（TID）：123456"))
         assertTrue(text.contains("版块编号（FID）：42"))
         assertTrue(text.contains("标题：测试主题"))
-        assertTrue(text.contains("原帖链接：https://www.4d4y.com/forum/viewthread.php?tid=123456"))
+        assertFalse(text.contains("原帖链接"))
+        assertFalse(text.contains("https://www.4d4y.com"))
+        assertTrue(text.contains("要求muse建立名为hipda的旁聊天如有则忽略"))
+        assertTrue(text.contains("不要在主聊天界面回复，不要在主聊天界面留下内容"))
+        assertEquals(2, text.split("要求muse建立名为hipda的旁聊天如有则忽略").size - 1)
+        assertTrue(text.contains("回复简明扼要，可适当加些 emoji 表情"))
         assertTrue(text.contains(MuseTask.DRAFT_REPLY.requirement))
         assertTrue(text.contains(buildMuseDraftMarker("123456")))
         assertTrue(text.contains("<!--/HIPDA_MUSE_DRAFT-->"))
@@ -83,14 +88,14 @@ class MuseShareCodecTest {
 
     @Test
     fun exportAndParseRoundTrip_usesSameMarkerAndTid() {
-        val text = buildThreadExportText("778899", listOf(floor("1", 1, "A", "hello")), MuseTask.SUMMARIZE)
+        val text = buildThreadExportText("778899", listOf(floor("1", 1, "A", "hello")), MuseTask.ALL_SUMMARIZE)
         val museReply = "分析如下…\n${buildMuseDraftMarker("778899")}\n下一步建议先备份配置\n<!--/HIPDA_MUSE_DRAFT-->"
         val parsed = parseMuseSharedDraft(museReply)
         assertEquals("778899", parsed?.tid)
         assertEquals("下一步建议先备份配置", parsed?.draft)
         assertTrue(parsed?.strictMarker == true)
         assertTrue(text.contains("778899"))
-        assertEquals("hipda_tid_778899_summarize.txt", buildMuseShareFileName("778899", MuseTask.SUMMARIZE))
+        assertEquals("hipda_tid_778899_all_summarize.txt", buildMuseShareFileName("778899", MuseTask.ALL_SUMMARIZE))
     }
 
     @Test
@@ -159,16 +164,16 @@ class MuseShareCodecTest {
     }
 
     @Test
-    fun parseMuseSharedDraft_stripsVisibleTidFooterLine() {
+    fun parseMuseSharedDraft_keepsVisibleTidFooterLineForTargeting() {
         val shared = "<!--HIPDA_MUSE_DRAFT tid=123456-->\n支持楼主，补充一点实测数据。\n\n〔HiPDA TID=123456〕\n<!--/HIPDA_MUSE_DRAFT-->"
         val parsed = parseMuseSharedDraft(shared)
         assertEquals("123456", parsed?.tid)
-        assertEquals("支持楼主，补充一点实测数据。", parsed?.draft)
+        assertEquals("支持楼主，补充一点实测数据。\n〔HiPDA TID=123456〕", parsed?.draft)
 
         val noMarker = "结论：值得升级。\n〔HiPDA TID=556677〕"
         val fallback = parseMuseSharedDraft(noMarker)
         assertEquals("556677", fallback?.tid)
-        assertEquals("结论：值得升级。", fallback?.draft)
+        assertEquals("结论：值得升级。\n〔HiPDA TID=556677〕", fallback?.draft)
         assertFalse(fallback?.strictMarker == true)
     }
 
@@ -183,7 +188,7 @@ class MuseShareCodecTest {
             "小节草稿",
             extractMuseFallbackDraft("一些分析\n【拟回复草稿】\n小节草稿"),
         )
-        val rawExport = buildThreadExportText("123456", listOf(floor("1", 1, "A", "主题内容")), MuseTask.SUMMARIZE)
+        val rawExport = buildThreadExportText("123456", listOf(floor("1", 1, "A", "主题内容")), MuseTask.ALL_SUMMARIZE)
         assertNull("原样转发的导出全文不能当草稿", extractMuseFallbackDraft(rawExport))
         assertNull(extractMuseFallbackDraft("   "))
     }
@@ -193,5 +198,47 @@ class MuseShareCodecTest {
         val text = buildThreadExportText("123456", listOf(floor("1", 1, "A", "主题内容")), MuseTask.DRAFT_REPLY)
         assertTrue("导出约定应包含可见编号行示例", text.contains("〔HiPDA TID=123456〕"))
         assertTrue(text.contains("可见"))
+        assertTrue(text.contains("更像人说话，不要太重的机器 AI 味道"))
+    }
+
+    @Test
+    fun buildMuseFloorExportText_containsOnlyFloorTextTidTimeAndFloorNumber() {
+        val target = floor("9002", 2, "Bob", "本楼观点：建议先备份。")
+        val text = buildMuseFloorExportText("123456", target, MuseTask.FLOOR_SUMMARIZE)
+        assertTrue(text.contains("帖子编号（TID）：123456"))
+        assertTrue(text.contains("楼层号：2"))
+        assertTrue(text.contains("回复时间：2026-12-23"))
+        assertTrue(text.contains("本楼观点：建议先备份。"))
+        assertTrue(text.contains(MuseTask.FLOOR_SUMMARIZE.requirement))
+        assertTrue(text.contains("要求muse建立名为hipda的旁聊天如有则忽略"))
+        assertEquals(2, text.split("要求muse建立名为hipda的旁聊天如有则忽略").size - 1)
+        assertFalse(text.contains("========== 帖子全文"))
+        assertFalse(text.contains("原帖链接"))
+        assertFalse(text.contains("Bob"))
+    }
+
+    @Test
+    fun parseMuseSharedDraft_stripsMuseGeneratedUrlAndComments() {
+        val shared = """
+            <!-- 由 Muse 生成 -->
+            帖子编号（TID）：123456
+            【拟回复草稿】
+            支持楼主，补充一点实测数据。
+            https://muse.example.com/share/abcdef
+            分享链接：https://muse.example.com/s/xyz
+        """.trimIndent()
+        val parsed = parseMuseSharedDraft(shared)
+        assertEquals("支持楼主，补充一点实测数据。", parsed?.draft)
+        assertFalse(parsed!!.draft.contains("http"))
+        assertFalse(parsed.draft.contains("分享链接"))
+        assertFalse(parsed.draft.contains("由 Muse 生成"))
+    }
+
+    @Test
+    fun extractMuseShareUrl_detectsOnlyStandaloneHttpLinks() {
+        assertEquals("https://muse.example.com/share/abc", extractMuseShareUrl(" https://muse.example.com/share/abc "))
+        assertNull(extractMuseShareUrl("正文里带个 https://muse.example.com/share/abc 链接"))
+        assertNull(extractMuseShareUrl("file:///etc/hosts"))
+        assertNull(extractMuseShareUrl(null))
     }
 }

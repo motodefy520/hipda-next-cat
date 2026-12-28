@@ -420,12 +420,30 @@ class UpdateNetworkAndClientTest {
             .parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
         val manifest = UpdateNetwork.parseGithubReleaseManifest(root)
         assertEquals("0.6.7", manifest.versionName)
-        assertEquals(BuildConfig.VERSION_CODE + 1, manifest.versionCode)
+        assertEquals(607, manifest.versionCode)
         assertEquals("hipda-next-0.6.7-signed-release.apk", manifest.apkUrl.substringAfterLast('/'))
         assertEquals(sha, manifest.sha256)
         assertEquals(5237346L, manifest.size)
         assertTrue(isVersionNameNewer(manifest.versionName, "0.6.6"))
         assertFalse(isVersionNameNewer(manifest.versionName, "0.6.7"))
         assertFalse(isVersionNameNewer("0.6.5", "0.6.6"))
+    }
+
+    @Test
+    fun githubReleaseApi_letterRevisionTagDerivesVersionCodeAndIsNewer() {
+        val body = """
+            {"tag_name":"0.6.8a","draft":false,"prerelease":false,"body":"修复 发送muse 的回传功能",
+             "assets":[
+               {"name":"hipda-next-0.6.8a-signed-release.apk","size":5237346,"digest":"sha256:${"a".repeat(64)}","browser_download_url":"https://github.com/motodefy520/hipda-next-cat/releases/download/0.6.8a/hipda-next-0.6.8a-signed-release.apk"}
+             ]}
+        """.trimIndent()
+        val root = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+        val manifest = UpdateNetwork.parseGithubReleaseManifest(root)
+        assertEquals("0.6.8a", manifest.versionName)
+        assertEquals(609, manifest.versionCode)
+        assertEquals("修复 发送muse 的回传功能", manifest.notes)
+        assertTrue(isVersionNameNewer("0.6.8a", "0.6.8"))
+        assertFalse(isVersionNameNewer("0.6.8a", "0.6.8a"))
     }
 }

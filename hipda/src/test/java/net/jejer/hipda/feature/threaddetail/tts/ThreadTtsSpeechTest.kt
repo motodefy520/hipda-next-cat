@@ -76,6 +76,13 @@ class ThreadTtsSpeechTest {
     }
 
     @Test
+    fun buildThreadTitleSpeechText_announcesTitleFirst() {
+        assertEquals("本贴标题是测试主题", buildThreadTitleSpeechText("测试主题"))
+        assertEquals("本贴标题是测试主题", buildThreadTitleSpeechText("  测试主题  "))
+        assertEquals("", buildThreadTitleSpeechText("  "))
+    }
+
+    @Test
     fun splitSpeechChunks_keepsEveryChunkWithinLimit() {
         val text = " Testing ".repeat(600)
         val chunks = splitSpeechChunks(text, limit = 200)

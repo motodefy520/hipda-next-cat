@@ -523,6 +523,38 @@ class ThreadDetailViewModel(
             .sortedBy { it.floor }
     }
 
+    /**
+     * 仅供「发给 Muse」全帖导出：严格只从内存与本地页面缓存读取，绝不联网补页或触发后台刷新。
+     * 已加载楼层直接复用内存，未加载页仅解析命中的磁盘缓存，缺失页跳过。
+     */
+    suspend fun loadCachedFloorsForMuseExport(maxPages: Int = 40): List<PostFloor> {
+        val cur = metaState.value
+        if (cur.tid.isBlank()) return emptyList()
+        val repoFilter = cur.filter.toRepositoryFilter()
+        val authorIdParam = when (repoFilter) {
+            is ThreadDetailFilter.AuthorOnly -> repoFilter.authorId
+            is ThreadDetailFilter.UserOnly -> repoFilter.uid.toString()
+            ThreadDetailFilter.All -> null
+        }
+        val merged = LinkedHashMap<String, PostFloor>()
+        for (floor in cur.rawFloors) merged[floor.postId] = floor
+        for (page in 1..cur.lastPage.coerceAtMost(maxPages)) {
+            val result = runCatching {
+                threadDetailRepository.loadCachedPage(
+                    tid = cur.tid,
+                    page = page,
+                    filter = repoFilter,
+                    forumName = cur.forumName,
+                    authorIdParam = authorIdParam,
+                )
+            }.getOrNull() ?: continue
+            if (result is ThreadDetailLoadResult.Success) {
+                for (floor in result.page.floors) merged[floor.postId] = floor
+            }
+        }
+        return merged.values.distinctBy { it.postId }.sortedBy { it.floor }
+    }
+
     fun onVisiblePageChanged(visiblePage: Int) {
         metaState.update { cur ->
             val clamped = visiblePage.coerceIn(1, cur.lastPage.coerceAtLeast(1))

@@ -51,6 +51,18 @@ interface ThreadDetailRepository {
         priority: AccessPriority = AccessPriority.UserBlocking,
     ): ThreadDetailLoadResult
 
+    /**
+     * Reads a single thread page strictly from the local HTML cache without any network request
+     * or background refresh. Returns `null` if the page is not cached or cannot be parsed.
+     */
+    suspend fun loadCachedPage(
+        tid: String,
+        page: Int,
+        filter: ThreadDetailFilter = ThreadDetailFilter.All,
+        forumName: String? = null,
+        authorIdParam: String? = null,
+    ): ThreadDetailLoadResult? = null
+
     /** Reads the saved reading position for [tid], or `null` if none exists or [tid] is invalid. */
     suspend fun getReadingPosition(tid: String): ReadingPositionEntity?
 

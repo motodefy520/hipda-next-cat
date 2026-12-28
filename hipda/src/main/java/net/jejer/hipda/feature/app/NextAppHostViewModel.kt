@@ -39,10 +39,16 @@ import net.jejer.hipda.feature.common.SettingsGroup
 import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
 import net.jejer.hipda.feature.routing.DeepLinkTarget
+import net.jejer.hipda.feature.routing.extractSharedText
 import net.jejer.hipda.feature.routing.parseIncomingIntent
 import net.jejer.hipda.feature.threaddetail.muse.MuseDraftRequest
 import net.jejer.hipda.feature.threaddetail.muse.MuseSharePrompt
+import net.jejer.hipda.feature.common.AppIntentConstants
+import net.jejer.hipda.feature.threaddetail.muse.MuseShareLinkResolver
+import net.jejer.hipda.feature.threaddetail.muse.extractHttpUrls
 import net.jejer.hipda.feature.threaddetail.muse.extractMuseFallbackDraft
+import net.jejer.hipda.feature.threaddetail.muse.parseMuseSharedDraft
+import net.jejer.hipda.feature.threaddetail.muse.stripHttpUrls
 import net.jejer.hipda.service.NotificationScheduler
 import net.jejer.hipda.ui.shell.ShellDestination
 import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
@@ -78,6 +84,7 @@ class NextAppHostViewModel internal constructor(
     private val currentVersionCode: Int,
     private val clockMs: () -> Long = SystemClock::elapsedRealtime,
     internal val updateController: UpdateController? = null,
+    private val shareLinkResolver: MuseShareLinkResolver = MuseShareLinkResolver(),
 ) : ViewModel() {
 
     @Inject
@@ -104,6 +111,10 @@ class NextAppHostViewModel internal constructor(
     constructor(settingsRepository: SettingsRepository) : this(settingsRepository, null, null, null, BuildConfig.VERSION_CODE)
 
     constructor() : this(null, null, null, null, BuildConfig.VERSION_CODE)
+
+    constructor(
+        shareLinkResolver: MuseShareLinkResolver,
+    ) : this(null, null, null, null, BuildConfig.VERSION_CODE, shareLinkResolver = shareLinkResolver)
 
     private val threadStores = LinkedHashMap<String, ViewModelStore>()
     private val mountedThreadCounts = HashMap<String, Int>()
@@ -486,6 +497,48 @@ class NextAppHostViewModel internal constructor(
             val target = parseIncomingIntent(intent, forumServer) ?: continue
             applyDeepLink(target)
         }
+    }
+
+    /** 异步消费分享 Intent：Muse 回传若是链接，先读取链接页面文本再解析草稿回填到回复框。
+     *  批次在调用线程原子取出，网络解析交给 ViewModel 作用域，避免 Composable 重组取消 LaunchedEffect 时中断回填。 */
+    fun consumePendingIntentsWithLinkResolution(forumServer: String) {
+        val batch = _pendingIntents.getAndUpdate { emptyList() }
+        if (batch.isEmpty()) return
+        viewModelScope.launch {
+            for (intent in batch) {
+                val target = resolveMuseShareIntent(intent) ?: parseIncomingIntent(intent, forumServer) ?: continue
+                applyDeepLink(target)
+            }
+        }
+    }
+
+    /** 解析 Muse 分享链接：抓取页面文本后提取草稿与目标 TID；无链接或抓取失败返回 null 走常规路由。 */
+    private suspend fun resolveMuseShareIntent(intent: Intent): DeepLinkTarget? {
+        if (intent.action != AppIntentConstants.INTENT_MUSE_SHARE &&
+            intent.action != Intent.ACTION_SEND &&
+            intent.action != Intent.ACTION_SEND_MULTIPLE
+        ) return null
+        val sharedText = extractSharedText(intent) ?: return null
+        if (extractHttpUrls(sharedText).isEmpty()) return null
+        val fetched = shareLinkResolver.fetchSharedText(sharedText) ?: return null
+        val leftover = stripHttpUrls(sharedText).trim()
+        val combined = if (leftover.isNotEmpty()) "$fetched\n$leftover" else fetched
+
+        parseMuseSharedDraft(combined)?.let { parsed ->
+            return DeepLinkTarget.MuseDraft(parsed.tid, parsed.draft, parsed.strictMarker)
+        }
+        // 链接内容里有草稿，但隐藏标记与可见编号都被剥离时，回填到最近一次导出的帖子（12 小时内）。
+        val lastTid = intent.getStringExtra(AppIntentConstants.EXTRA_MUSE_LAST_TID)
+            ?.trim()?.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }
+        val fallbackDraft = extractMuseFallbackDraft(combined)
+        if (lastTid != null && !fallbackDraft.isNullOrBlank()) {
+            return DeepLinkTarget.MuseDraft(lastTid, fallbackDraft, strictMarker = false)
+        }
+        return DeepLinkTarget.MuseShareUnrecognized(
+            rawText = combined,
+            lastExportTid = lastTid,
+            lastExportTitle = intent.getStringExtra(AppIntentConstants.EXTRA_MUSE_LAST_TITLE).orEmpty(),
+        )
     }
 
     /** 统一应用外部链接、桌面快捷方式与系统通知解析结果。 */
